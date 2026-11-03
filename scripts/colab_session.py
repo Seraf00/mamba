@@ -341,6 +341,9 @@ def main():
     ap.add_argument("--skip_ef", action="store_true")
     ap.add_argument("--skip_quality", action="store_true")
     ap.add_argument("--skip_grid", action="store_true")
+    ap.add_argument("--no_resume", action="store_true",
+                    help="Recompute models whose products are already "
+                         "on disk (default: skip them)")
     args = ap.parse_args()
 
     device = torch.device(args.device if torch.cuda.is_available() else "cpu")
@@ -356,13 +359,44 @@ def main():
     eval_data = json.loads(eval_json.read_text()) if eval_json.exists() else {"results": {}}
     display_map = {m["name"]: m["display_name"] for m in models_info}
 
+    # Carry forward what a previous run already wrote. Both products are
+    # resumable because this script is routinely killed mid-group:
+    # r5_position is 68 models at ~2 min each, longer than a Colab
+    # session can be relied on, and before the incremental writes below
+    # a kill discarded every model it had already finished.
+    quality_path = args.out_dir / "quality_stratified.json"
     quality_all: Dict[str, Dict] = {}
+    if quality_path.exists() and not args.no_resume:
+        try:
+            quality_all = json.loads(quality_path.read_text())
+        except (OSError, ValueError):
+            quality_all = {}
+
+    def _flush():
+        # Write both products after every model, so a kill costs one model.
+        if not args.skip_quality and quality_all:
+            quality_path.write_text(json.dumps(quality_all, indent=2))
+            write_quality_table(quality_all, args.out_dir / "T5_quality.tex",
+                                display_map)
+        if not args.skip_ef:
+            eval_json.parent.mkdir(parents=True, exist_ok=True)
+            eval_json.write_text(json.dumps(eval_data, indent=2))
+
     per_model = [] if (args.skip_ef and args.skip_quality) else models_info
     if not per_model:
         print("\n[colab_session] Both --skip_ef and --skip_quality set; "
               "skipping the per-model pass (qualitative grid only).")
     for info in per_model:
         name, disp = info["name"], info["display_name"]
+        if not args.no_resume:
+            have_q = args.skip_quality or disp in quality_all
+            have_ef = args.skip_ef or (eval_data.get("results", {})
+                                       .get(disp, {})
+                                       .get("ef_metrics", {})
+                                       .get("ef_pred"))
+            if have_q and have_ef:
+                print(f"=== {disp} === skip (done)")
+                continue
         print(f"\n=== {disp} ===")
         img_size = get_img_size(name)
         transform = get_transforms(split="val", img_size=(img_size, img_size))
@@ -390,15 +424,10 @@ def main():
             print(f"  persisted {len(em['ef_pred'])} per-patient EF pairs")
             torch.cuda.empty_cache()
 
-    # Write outputs
-    if not args.skip_quality and quality_all:
-        (args.out_dir / "quality_stratified.json").write_text(
-            json.dumps(quality_all, indent=2))
-        write_quality_table(quality_all, args.out_dir / "T5_quality.tex", display_map)
+        _flush()
 
+    _flush()
     if not args.skip_ef:
-        eval_json.parent.mkdir(parents=True, exist_ok=True)
-        eval_json.write_text(json.dumps(eval_data, indent=2))
         print(f"\nInjected EF arrays into {eval_json}")
 
     if not args.skip_grid:

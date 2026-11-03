@@ -16,9 +16,11 @@ So YOLO EF computed natively cannot be placed beside Paper 1's EF numbers. This
 script re-runs every baseline through the identical native-resolution pipeline
 used for the YOLO rows, making the whole EF table commensurable.
 
-Volumes come from `metrics.camus_ef_official`, which was verified bit-identical
-to the official CAMUS notebook (`script_camus_ef.ipynb`): max |EF difference|
-0.0000% across all 50 test patients.
+Volumes come from `metrics.camus_ef_official`, whose functions were verified
+bit-identical to the official CAMUS notebook (`script_camus_ef.ipynb`): max |EF
+difference| 0.0000% across all 50 test patients. That check fed both the same
+arrays, so it could not see that they were transposed; the test that does is
+`scripts/test_ef_orientation.py`.
 
 Usage:
     python scripts/yolo/eval_baseline_ef.py
@@ -45,6 +47,7 @@ sys.path.insert(0, str(ROOT / "scripts"))
 
 from data import CAMUSDataset, get_transforms  # noqa: E402
 from metrics import CAMUSEFCalculator  # noqa: E402
+from metrics.camus_ef_official import EF_ORIENTATION  # noqa: E402
 
 # reuse Paper 1's own loader so construction/recovery behaviour is identical
 from evaluate_all_models import (  # noqa: E402
@@ -64,23 +67,20 @@ DEFAULT_MODELS = [
 def pin_determinism(seed: int = 42, mode: str = "full") -> dict:
     """Make this evaluation bit-reproducible, and report what was pinned.
 
-    Without this the EF table does not reproduce: re-running the identical
-    checkpoints moved six of nine baselines and reordered the ranking.
+    Unpinned, re-running the identical checkpoints moves EF slightly. Ablated
+    on preliminary FPN-UNet: unpinned 8.96 / 9.00, cuDNN determinism alone 9.02,
+    deterministic algorithms alone 9.10, TF32 disabled alone 8.98, fully pinned
+    8.98. Across the retrained baselines TF32 moves MAE by at most 0.36 and no
+    patient by more than 4 EF points; pinned, every patient's EF matches across
+    Windows/WSL, PyTorch 2.10/2.9.1 and skimage 0.26.0/0.25.2.
 
-    The dominant factor is *arithmetic precision*, not run-to-run
-    nondeterminism. Ablated on FPN-UNet (see
-    ``results/hardware/ef_precision_ablation.json``): unpinned 9.74 / 9.72,
-    cuDNN determinism alone 9.72 (no effect), deterministic algorithms alone
-    10.00, TF32 disabled alone 10.60 -- the whole shift. Turning TF32 off
-    changed the EF of 26 of 50 patients, some by 14 EF points and some EDVs by
-    ~20 ml, because a precision change flips borderline pixels, ``largest_cc``
-    turns that into a discrete choice, and a patient's EF needs all four of
-    their frames.
+    These controls looked far more important before CAMUSEFCalculator.compute_ef
+    fixed the mask orientation, when TF32 moved FPN-UNet by 0.88 and one patient
+    by 14 EF points: the misplaced AV-plane search amplified flipped pixels.
+    Numbers in ``results/hardware/ef_precision_ablation.json`` predate that.
 
     TF32 off is full FP32 and is the more accurate computation, so it is what
-    ships. Note this does not make results portable across machines: skimage
-    version also changes the answer (0.25.2 vs 0.26.0 differ), so the
-    environment must be pinned alongside these flags.
+    ships.
 
     Must be called before any CUDA work. ``CUBLAS_WORKSPACE_CONFIG`` is set
     here rather than in the shell so a bare ``python eval_baseline_ef.py`` is
@@ -176,12 +176,13 @@ def largest_cc(m: np.ndarray) -> np.ndarray:
     Simpson's method in `camus_ef_official` (and in the official CAMUS
     notebook) takes `find_contours(mask, 0.5)[0]` -- the FIRST contour, which
     is ordered by position, not area. Ground truth has a single clean
-    component so this never bites, but model predictions carry occasional
-    spurious blobs: measured here, 6% of frames had >1 component, and that was
-    enough to drive EF correlation from r=0.911 down to r=0.030, because EF
-    needs all four of a patient's masks and one bad frame ruins the patient.
+    component so this never bites, but model predictions can carry spurious
+    blobs: on the retrained Swin-UNet 91 of 200 frames had >1 component, and
+    removing this filter took EF MAE from 11.44% to 41.50% (r 0.587 to 0.206),
+    because EF needs all four of a patient's masks and one bad frame ruins the
+    patient. Seven of the nine baselines are unaffected (--filter-ablation).
 
-    Filtering is therefore not cosmetic -- without it the EF column is noise.
+    Filtering is therefore not cosmetic -- without it the EF column can be noise.
     """
     from scipy import ndimage
 
@@ -192,9 +193,20 @@ def largest_cc(m: np.ndarray) -> np.ndarray:
     return (lab == (int(np.argmax(sizes)) + 1)).astype(np.uint8)
 
 
-def ef_for(masks: dict, gt_ef: dict, use_largest_cc: bool = True) -> dict:
+def _patient_ef(job: tuple):
+    """One patient's EF, or the error text. Module-level so a pool can run it."""
+    pid, a2e, a2s, sp2, a4e, a4s, sp4, ef = job
+    try:
+        return CAMUSEFCalculator(lv_label=1, n_disks=20).compute_ef(
+            a2e, a2s, sp2, a4e, a4s, sp4, ef_ground_truth=ef, patient_id=pid)
+    except Exception as e:
+        return f"{type(e).__name__}: {str(e)[:60]}"
+
+
+def ef_for(masks: dict, gt_ef: dict, use_largest_cc: bool = True, pool=None) -> dict:
     calc = CAMUSEFCalculator(lv_label=1, n_disks=20)
     skipped = []
+    jobs = []
     patients = sorted({k[0] for k in masks})
     for pid in patients:
         need = [(pid, "2CH", "ED"), (pid, "2CH", "ES"),
@@ -208,11 +220,14 @@ def ef_for(masks: dict, gt_ef: dict, use_largest_cc: bool = True) -> dict:
         (a2e, sp2), (a2s, _), (a4e, sp4), (a4s, _) = (masks[k] for k in need)
         if use_largest_cc:
             a2e, a2s, a4e, a4s = (largest_cc(x) for x in (a2e, a2s, a4e, a4s))
-        try:
-            calc.compute_ef(a2e, a2s, sp2, a4e, a4s, sp4,
-                            ef_ground_truth=gt_ef.get(pid), patient_id=pid)
-        except Exception as e:
-            skipped.append((pid, f"{type(e).__name__}: {str(e)[:60]}"))
+        jobs.append((pid, a2e, a2s, sp2, a4e, a4s, sp4, gt_ef.get(pid)))
+    # pool.map keeps patient order, so the result cannot depend on --workers.
+    for job, r in zip(jobs, pool.map(_patient_ef, jobs, chunksize=1) if pool
+                      else map(_patient_ef, jobs)):
+        if isinstance(r, str):
+            skipped.append((job[0], r))
+        else:
+            calc.results.append(r)
     st = calc.compute_statistics()
     st["n_skipped"] = len(skipped)
     st["skipped"] = skipped
@@ -248,9 +263,24 @@ def main() -> None:
                     help="Disable the largest-connected-component filter. Used "
                          "to quantify what the filter is worth; the filtered "
                          "path is what ships.")
+    ap.add_argument("--filter-ablation", action="store_true",
+                    help="From ONE inference pass, score EF both with and "
+                         "without the filter, and count the frames whose LV "
+                         "has more than one component. Same GPU and pass for "
+                         "both arms, so the difference is the filter alone.")
     ap.add_argument("--limit", type=int, default=None,
                     help="Evaluate only the first N models (smoke test).")
+    ap.add_argument("--workers", type=int, default=1,
+                    help="Processes for the Simpson step, which is CPU-only and "
+                         "takes most of a model's time. Needs fork, so WSL or "
+                         "Linux; the result does not depend on it.")
     args = ap.parse_args()
+
+    # Before anything touches CUDA, so the forked workers inherit no GPU state.
+    pool = None
+    if args.workers > 1:
+        import multiprocessing as mp
+        pool = mp.get_context("fork").Pool(args.workers)
 
     determinism = pin_determinism(args.seed, args.pin)
     print(f"[determinism] mode={determinism['mode']} seed={determinism['seed']} "
@@ -286,8 +316,23 @@ def main() -> None:
         name = cfg["display_name"]
         try:
             masks = run_model(cfg, data_dir, device)
-            results[name] = ef_for(masks, gt_ef, use_largest_cc=not args.no_largest_cc)
-            r = results[name]
+            if args.filter_ablation:
+                from scipy import ndimage
+                multi = sum(ndimage.label(m)[1] > 1 for m, _ in masks.values())
+                results[name] = {
+                    "filtered": ef_for(masks, gt_ef, use_largest_cc=True, pool=pool),
+                    "unfiltered": ef_for(masks, gt_ef, use_largest_cc=False, pool=pool),
+                    "n_frames": len(masks),
+                    "n_multi_component_frames": int(multi),
+                }
+                r = results[name]["unfiltered"]
+                print(f"{name:20s} filtered MAE="
+                      f"{results[name]['filtered'].get('ef_mae', float('nan')):6.2f}%  "
+                      f"multi-component frames {multi}/{len(masks)}", flush=True)
+            else:
+                results[name] = ef_for(masks, gt_ef,
+                                       use_largest_cc=not args.no_largest_cc, pool=pool)
+                r = results[name]
             print(f"{name:20s} MAE={r.get('ef_mae', float('nan')):6.2f}%  "
                   f"bias={r.get('ef_bias', float('nan')):+6.2f}%  "
                   f"r={r.get('ef_correlation', float('nan')):.3f}  "
@@ -309,6 +354,7 @@ def main() -> None:
     # measured under. Consumers key on ``ef_mae``, so this entry is ignored by
     # load_ef_native and by the table generators.
     results["_determinism"] = determinism
+    results["_ef_orientation"] = EF_ORIENTATION
     out.write_text(json.dumps(results, indent=1))
 
     print(f"\nSaved {out}")

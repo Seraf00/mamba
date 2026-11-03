@@ -37,6 +37,7 @@ sys.path.insert(0, str(ROOT))
 sys.path.insert(0, str(ROOT / "scripts" / "yolo"))
 
 from metrics import CAMUSEFCalculator  # noqa: E402
+from metrics.camus_ef_official import EF_ORIENTATION  # noqa: E402
 from yolo_common import binaries_to_labelmap, load_meta, native_gt  # noqa: E402
 
 
@@ -86,7 +87,16 @@ def main() -> None:
     ap.add_argument("--gt-oracle", action="store_true",
                     help="score ground-truth masks instead, to separate EF "
                          "method error from segmentation error")
+    ap.add_argument("--seed", type=int, default=42)
+    ap.add_argument("--pin", default="full",
+                    choices=["full", "cudnn", "tf32", "algos", "none"],
+                    help="determinism mode, as in eval_baseline_ef.py; 'full' "
+                         "(TF32 off) is what the baseline EF table uses, so "
+                         "keep them equal")
     args = ap.parse_args()
+
+    from eval_baseline_ef import pin_determinism
+    determinism = pin_determinism(args.seed, args.pin)
 
     ds = Path(args.dataset)
     meta = load_meta(ds)
@@ -151,7 +161,9 @@ def main() -> None:
     out = Path(args.out_root) / args.name
     out.mkdir(parents=True, exist_ok=True)
     tag = "ef_oracle" if args.gt_oracle else "ef"
-    (out / f"{tag}.json").write_text(json.dumps({"stats": stats, "per_patient": rows}, indent=1))
+    (out / f"{tag}.json").write_text(json.dumps(
+        {"stats": stats, "per_patient": rows, "_determinism": determinism,
+         "_ef_orientation": EF_ORIENTATION}, indent=1))
 
     print(f"\n{args.name}  ({'GT oracle' if args.gt_oracle else 'predicted'})")
     print(f"  patients   {stats.get('n_patients', 0)}  (skipped {len(skipped)})")

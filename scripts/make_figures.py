@@ -52,15 +52,15 @@ import matplotlib.pyplot as plt
 # ---------------------------------------------------------------------------
 
 def load_all_results(results_root: Path) -> Dict[str, Dict]:
-    merged: Dict[str, Dict] = {}
-    for j in sorted(results_root.rglob("evaluation_results.json"),
-                    key=lambda p: p.stat().st_mtime):
-        with open(j) as f:
-            data = json.load(f)
-        for name, res in data.get("results", {}).items():
-            res["_group"] = j.parent.parent.name
-            merged[name] = res
-    return merged
+    """The tables' own loader, so a figure can never plot a row the tables
+    did not print. A private copy here kept the "latest file wins" merge,
+    which on the revision tree plots seed 2 for every model the seed groups
+    share with r1_canonical, and it also read set-aside ``_replaced_*``
+    copies."""
+    import fill_tables
+    results = fill_tables.load_all_results(results_root)
+    fill_tables.apply_native_ef(results, fill_tables.load_ef_native(results_root))
+    return results
 
 
 def load_benchmark_csv(path: Optional[Path]) -> Dict[str, Dict]:

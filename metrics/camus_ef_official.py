@@ -34,6 +34,10 @@ import torch
 
 logger = logging.getLogger(__name__)
 
+# Written into every EF artefact, so that the table generators can refuse one
+# computed before CAMUSEFCalculator.compute_ef put masks in image orientation.
+EF_ORIENTATION = "rows=y"
+
 
 @dataclass
 class CAMUSEFResult:
@@ -474,10 +478,20 @@ class CAMUSEFCalculator:
             a4c_ed = a4c_ed.squeeze(0)
         if a4c_es.ndim == 3:
             a4c_es = a4c_es.squeeze(0)
-        
+
+        # This project loads NIfTI with nibabel, so masks and predictions are
+        # (x, y) and the ventricle lies on its side. The functions above assume
+        # image orientation, rows = y: the AV-plane search only accepts chords
+        # within 45 degrees of horizontal, so on (x, y) arrays it takes the long
+        # lateral wall for the mitral plane. Volumes come out plausible and EF
+        # correlates, which is how this went unnoticed; on ground-truth masks it
+        # cost 5.44% EF MAE against 0.84%. scripts/test_ef_orientation.py holds
+        # the ground-truth oracle to the recorded EF so it cannot come back.
+        a2c_ed, a2c_es, a4c_ed, a4c_es = (m.T.copy() for m in (a2c_ed, a2c_es, a4c_ed, a4c_es))
+
         result = compute_ejection_fraction(
-            a2c_ed, a2c_es, a2c_spacing,
-            a4c_ed, a4c_es, a4c_spacing,
+            a2c_ed, a2c_es, tuple(a2c_spacing)[::-1],
+            a4c_ed, a4c_es, tuple(a4c_spacing)[::-1],
             lv_label=self.lv_label,
             n_disks=self.n_disks
         )

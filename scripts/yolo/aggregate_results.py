@@ -30,6 +30,10 @@ from pathlib import Path
 import numpy as np
 
 ROOT = Path(__file__).resolve().parents[2]
+# The retrained canonical baselines (batch 8, 100 epochs, one GPU). The
+# pre-revision results/base_models was trained with early stopping that
+# truncated three of the nine models; nothing should read it any more.
+BASELINE_DIR = ROOT / "results_revision" / "r1_canonical"
 
 BASELINE_LABEL = {
     "transunet": ("TransUNet", "Hybrid"),
@@ -474,7 +478,7 @@ def main() -> None:
     ap = argparse.ArgumentParser()
     ap.add_argument("--results", default=str(ROOT / "results" / "yolo"))
     ap.add_argument("--baselines",
-                    default=str(ROOT / "results" / "base_models" / "evaluation" / "evaluation_results.json"))
+                    default=str(BASELINE_DIR / "evaluation" / "evaluation_results.json"))
     ap.add_argument("--splits", default=str(ROOT / "data" / "splits"))
     ap.add_argument("--plan", default=str(Path(__file__).resolve().parent / "experiments.yaml"))
     ap.add_argument("--out", default=str(ROOT / "paper2" / "tables"))

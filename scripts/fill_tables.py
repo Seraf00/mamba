@@ -60,8 +60,12 @@ from __future__ import annotations
 import argparse
 import csv
 import json
+import sys
 from pathlib import Path
 from typing import Dict, List, Optional, Tuple
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+from metrics.camus_ef_official import EF_ORIENTATION
 
 
 # ---------------------------------------------------------------------------
@@ -70,47 +74,168 @@ from typing import Dict, List, Optional, Tuple
 
 def find_eval_jsons(results_root: Path) -> Dict[str, Path]:
     """Find every evaluation_results.json under results_root, keyed by
-    its parent group name (base_models, mamba_models, mamba2_models,
-    vmamba_models, param_matched, ...)."""
+    its parent group name (r1_canonical, r4_ssm_batch8, ... or, in the
+    pre-revision tree, base_models / mamba_models / param_matched).
+
+    Only the canonical ``<group>/evaluation/evaluation_results.json`` layout
+    counts. An rglob also found the copies a re-download parks under
+    ``_replaced_<date>/<group>/``, which carry the same group names, and the
+    last one walked silently won: that is how a dead FPN checkpoint's 0.8514
+    reached Paper A's T1 in place of the retrained 0.9043. Folders starting
+    with ``_`` are set-aside copies and are never read."""
     out: Dict[str, Path] = {}
-    for j in results_root.rglob("evaluation_results.json"):
-        group = j.parent.parent.name  # group/evaluation/evaluation_results.json
+    for j in sorted(results_root.glob("*/evaluation/evaluation_results.json")):
+        group = j.parent.parent.name
+        if group.startswith("_"):
+            continue
         out[group] = j
     return out
+
+
+# ---------------------------------------------------------------------------
+# Which group owns which row
+# ---------------------------------------------------------------------------
+# The revision tree holds the same model name in several groups on purpose:
+# `transunet` is in r1_canonical and in both seed groups, `mamba_swin_unet_mamba`
+# is a float16 failure in r4_ssm_batch8 and a bfloat16 result in r4b_ssm_bf16,
+# and every Swin position arm exists in r5_position, r5b_position_bf16 and
+# r6_swin_replicate_bf16.
+#
+# The old merge resolved this by file mtime -- "later files win" -- so the
+# leaderboard silently reported whichever group happened to be evaluated last.
+# With the revision groups that is not a stylistic problem: r2_seed2 was
+# evaluated after r1_canonical, so every model the two share would have been
+# reported at SEED 2 instead of the canonical seed 42.
+#
+# Precedence is therefore explicit, by name shape, and a group absent from a
+# row's list never contributes to it. The replicate and seed groups are
+# deliberately excluded from the merged tables: they are measurements OF
+# variance and belong only in the tables that report variance, which read them
+# through load_group_results.
+_REVISION_OWNERS: List[Tuple[str, List[str]]] = [
+    # widened parameter-matched controls: the two that overflow float16 come
+    # from the bfloat16 group, the rest from the float16 group. No overlap.
+    ("_wide",   ["r3b_param_matched_bf16", "r3_param_matched"]),
+    # position-ablation arms. r5b and r6 are replicates of a subset.
+    ("_pos-",   ["r5_position"]),
+    # SSM arms: r4 first, r4b supplies only the three r4 could not finish.
+    ("mamba",   ["r4_ssm_batch8", "r4b_ssm_bf16"]),
+    # everything else: the nine baselines. Seed groups are not canonical.
+    ("",        ["r1_canonical"]),
+]
+
+_LEGACY_GROUPS = {"base_models", "mamba_models", "mamba2_models",
+                  "vmamba_models", "param_matched"}
+
+
+def _is_legacy_tree(groups) -> bool:
+    """True for the pre-revision results/ tree, which has its own rules."""
+    return bool(_LEGACY_GROUPS & set(groups))
+
+
+def _owners_for(name: str) -> List[str]:
+    """The groups that may supply ``name``, most authoritative first."""
+    low = name.lower()
+    for token, groups in _REVISION_OWNERS:
+        if token and token in low:
+            return groups
+    return _REVISION_OWNERS[-1][1]
+
+
+def _pick_by_precedence(name: str, candidates: Dict[str, Dict]) -> Optional[str]:
+    """Choose the group for ``name`` from ``{group: record}``.
+
+    Returns None when no owning group holds it, which is how a model that
+    exists only in a replicate or seed group stays out of the merged tables.
+    """
+    for g in _owners_for(name):
+        if g in candidates:
+            return g
+    return None
+
+
+def _merge_by_precedence(per_group: Dict[str, Dict[str, Dict]],
+                         what: str) -> Dict[str, Dict]:
+    """Merge ``{group: {name: record}}`` into ``{name: record}``.
+
+    Every name is resolved through _owners_for, never through mtime, and what
+    was dropped is printed rather than discarded silently -- the whole class of
+    defect this revision exists to remove is the one that leaves no trace.
+    """
+    names = {n for g in per_group.values() for n in g}
+    merged: Dict[str, Dict] = {}
+    skipped: Dict[str, List[str]] = {}
+    for name in sorted(names):
+        have = {g: recs[name] for g, recs in per_group.items() if name in recs}
+        chosen = _pick_by_precedence(name, have)
+        if chosen is None:
+            skipped.setdefault("no owning group", []).append(
+                f"{name} ({'/'.join(sorted(have))})")
+            continue
+        rec = dict(have[chosen])
+        rec["_group"] = chosen
+        merged[name] = rec
+        others = sorted(set(have) - {chosen})
+        if others:
+            skipped.setdefault("not canonical", []).append(
+                f"{name}: used {chosen}, ignored {', '.join(others)}")
+    for why, rows in sorted(skipped.items()):
+        print(f"[{what}] {why}: {len(rows)}")
+        for r in rows[:6]:
+            print(f"    {r}")
+        if len(rows) > 6:
+            print(f"    ... and {len(rows) - 6} more")
+    return merged
 
 
 def load_all_results(results_root: Path) -> Dict[str, Dict]:
     """Return ``{model_name: per_model_dict}`` merged across result groups.
 
-    IMPORTANT: the ``param_matched`` session re-trains the base models in a
-    separate run purely to provide a within-session reference for the widened
-    (``*_wide``) baselines. Those re-trained base models can differ from the
-    canonical ``base_models`` session by several Dice points due to
-    training variance, so we must NOT let them overwrite the canonical
-    numbers. We therefore take from ``param_matched`` ONLY the ``*_wide``
-    models; every other model comes from its canonical group
-    (``base_models`` / ``mamba_models`` / ``mamba2_models`` /
-    ``vmamba_models``).
+    Pre-revision tree: ``param_matched`` re-trained the base models purely to
+    give the widened controls a within-session reference, and those re-trains
+    differ from the canonical session by several Dice points, so only its
+    ``*_wide`` rows are taken.
+
+    Revision tree: precedence is explicit, see _REVISION_OWNERS.
     """
-    merged: Dict[str, Dict] = {}
-    for j in sorted(find_eval_jsons(results_root).values(),
-                    key=lambda p: p.stat().st_mtime):
-        group = j.parent.parent.name
-        with open(j) as f:
-            data = json.load(f)
+    found = find_eval_jsons(results_root)
+    per_group: Dict[str, Dict[str, Dict]] = {}
+    for group, j in found.items():
+        try:
+            with open(j) as f:
+                data = json.load(f)
+        except (OSError, json.JSONDecodeError):
+            continue
+        rows = {}
         for name, res in data.get("results", {}).items():
-            is_wide = name.lower().endswith("_wide")
-            if group == "param_matched" and not is_wide:
-                # skip param_matched re-trained base models (use canonical)
+            # An evaluator that failed to load a checkpoint writes an error
+            # stub with no metrics. R4 carried three of these, for the arms
+            # whose diverged weights the Drive sync had resurrected.
+            if isinstance(res, dict) and "error" in res and "dice_mean" not in res:
                 continue
-            res["_group"] = group
-            merged[name] = res
-    return merged
+            rows[name] = res
+        per_group[group] = rows
+
+    if _is_legacy_tree(found):
+        merged: Dict[str, Dict] = {}
+        for j in sorted(found.values(), key=lambda p: p.stat().st_mtime):
+            group = j.parent.parent.name
+            for name, res in per_group.get(group, {}).items():
+                if group == "param_matched" and not name.lower().endswith("_wide"):
+                    continue
+                res["_group"] = group
+                merged[name] = res
+        return merged
+
+    return _merge_by_precedence(per_group, "results")
 
 
 def load_group_results(results_root: Path, group: str) -> Dict[str, Dict]:
-    """Return the per-model dict for a single result group (e.g.
-    ``param_matched``), without merging across sessions."""
+    """Per-model dict for ONE group, unmerged.
+
+    This is how the seed and replicate groups are read: they are excluded from
+    the merged leaderboard by design, and the variance tables want them whole.
+    """
     for g, j in find_eval_jsons(results_root).items():
         if g == group:
             with open(j) as f:
@@ -125,32 +250,44 @@ def load_training_summaries(results_root: Path) -> Dict[str, Dict]:
     failure table needs in order to separate a *collapsed* run (trained to
     the budget, converged to a degenerate mask) from an *early-stopped* one
     (patience fired while cosine LR was still near peak) from a run that
-    never launched at all.
+    never launched at all. It also carries ``amp_dtype``, which a table
+    mixing float16 and bfloat16 rows has to print.
     """
-    out: Dict[str, Dict] = {}
+    found: Dict[str, Dict[str, Dict]] = {}
+    groups: List[str] = []
     for j in sorted(results_root.glob("*/all_results.json")):
         group = j.parent.name
+        groups.append(group)
         try:
             with open(j) as f:
                 data = json.load(f)
         except (OSError, json.JSONDecodeError):
             continue
+        rows = {}
         for rec in data:
             name = rec.get("display_name") or rec.get("model_name")
             if not name:
                 continue
-            rec["_group"] = group
-            # Canonical group wins; param_matched only supplies *_wide.
-            if group == "param_matched" and not name.lower().endswith("_wide"):
-                out.setdefault(name, rec)
-            else:
-                out[name] = rec
-    return out
+            rows[name] = rec
+        found[group] = rows
+
+    if _is_legacy_tree(groups):
+        out: Dict[str, Dict] = {}
+        for group in groups:
+            for name, rec in found.get(group, {}).items():
+                rec["_group"] = group
+                if group == "param_matched" and not name.lower().endswith("_wide"):
+                    out.setdefault(name, rec)
+                else:
+                    out[name] = rec
+        return out
+
+    return _merge_by_precedence(found, "training")
 
 
-# Native-resolution EF artefacts, in load order. Later files win, which mirrors
-# load_all_results: the canonical sessions supply their own models, and
-# param_matched contributes only its *_wide rows (enforced in load_ef_native).
+# Native-resolution EF. The pre-revision tree kept one file per session under
+# results/yolo/; the revision writes <group>/baseline_ef_native.json beside the
+# group it measures, which is what eval_baseline_ef.py --out produces.
 _EF_NATIVE_FILES = [
     ("base_models",   "yolo/baseline_ef_native.json"),
     ("mamba_models",  "yolo/ef_native_mamba_models.json"),
@@ -172,37 +309,70 @@ def load_ef_native(results_root: Path) -> Dict[str, Dict]:
     A session whose file is absent simply contributes nothing, and the models
     in it render as {---} rather than carrying a superseded number.
     """
-    out: Dict[str, Dict] = {}
-    for session, rel in _EF_NATIVE_FILES:
+    per_group: Dict[str, Dict[str, Dict]] = {}
+
+    for session, rel in _EF_NATIVE_FILES:          # pre-revision layout
         p = results_root / rel
-        if not p.exists():
-            continue
+        if p.exists():
+            try:
+                with open(p) as f:
+                    per_group[session] = {
+                        k: v for k, v in json.load(f).items()
+                        if isinstance(v, dict) and v.get("ef_mae") is not None}
+            except (OSError, json.JSONDecodeError):
+                pass
+
+    legacy = _is_legacy_tree(per_group)
+
+    for p in sorted(results_root.glob("*/baseline_ef_native.json")):
         try:
             with open(p) as f:
-                data = json.load(f)
+                doc = json.load(f)
         except (OSError, json.JSONDecodeError):
             continue
-        for k, v in data.items():
-            if not isinstance(v, dict) or v.get("ef_mae") is None:
-                continue
-            # param_matched re-trained the base models; only its widened rows
-            # are canonical, exactly as in load_all_results.
-            if session == "param_matched" and not k.lower().endswith("_wide"):
-                continue
-            out[k] = v
-    return out
+        # A sideways EF artefact looks entirely plausible (see
+        # CAMUSEFCalculator.compute_ef), so refuse it rather than render it.
+        if doc.get("_ef_orientation") != EF_ORIENTATION:
+            raise SystemExit(f"{p} predates the EF orientation fix; re-run "
+                             "scripts/yolo/eval_baseline_ef.py for that group")
+        per_group[p.parent.name] = {
+            k: v for k, v in doc.items()
+            if isinstance(v, dict) and v.get("ef_mae") is not None}
+
+    if legacy:
+        out: Dict[str, Dict] = {}
+        for session, _rel in _EF_NATIVE_FILES:
+            for k, v in per_group.get(session, {}).items():
+                if session == "param_matched" and not k.lower().endswith("_wide"):
+                    continue
+                out[k] = v
+        return out
+
+    return _merge_by_precedence(per_group, "ef")
 
 
 def load_ef_oracle(results_root: Path) -> Optional[Dict]:
-    """Ground-truth-mask EF, the floor any segmentation can reach."""
-    p = results_root / "yolo" / "_EF_ORACLE" / "ef_oracle.json"
+    """Ground-truth-mask EF, which should reproduce the recorded value.
+
+    The oracle runs the EF pipeline on the expert masks, with no network in
+    the loop, so it does not depend on which training session produced the
+    models. The revision tree therefore borrows the pre-revision file from
+    the sibling ``results/`` tree rather than carrying a copy of its own."""
+    rel = Path("yolo") / "_EF_ORACLE" / "ef_oracle.json"
+    p = results_root / rel
+    if not p.exists():
+        p = results_root.parent / "results" / rel
     if not p.exists():
         return None
     try:
         with open(p) as f:
-            return json.load(f).get("stats")
+            doc = json.load(f)
     except (OSError, json.JSONDecodeError):
         return None
+    if doc.get("_ef_orientation") != EF_ORIENTATION:
+        raise SystemExit(f"{p} predates the EF orientation fix; re-run "
+                         "scripts/yolo/eval_ef.py --gt-oracle")
+    return doc.get("stats")
 
 
 def apply_native_ef(results: Dict[str, Dict],
@@ -645,16 +815,16 @@ def gen_p1_t3_edes(results: Dict[str, Dict]) -> str:
 
 def gen_p1_t4_ef(results: Dict[str, Dict],
                  ef_oracle: Optional[Dict] = None) -> str:
-    """EF against the clinically recorded value, at native resolution.
+    """EF against the value recorded in the dataset, at native resolution.
 
     ``results`` must already have been through ``apply_native_ef``; the
     ``ef_metrics`` block it reads is the native measurement, not the
     resized-grid one that produced ~10 ml ventricles.
 
-    The oracle row applies the identical pipeline to the ground-truth masks
-    and bounds what any segmentation can achieve. It belongs in this table
-    because without it a 6.66% MAE reads as a modest result rather than as
-    1.2 points above an irreducible 5.44% floor.
+    The oracle row applies the identical pipeline to the ground-truth masks.
+    It belongs in this table because it is the check on the pipeline itself:
+    those masks reproduce the recorded EF almost exactly, so what the model
+    rows show is segmentation error.
     """
     rows = []
     for key, disp in P1_BASE_DISPLAY.items():
@@ -705,13 +875,13 @@ def gen_p1_t4_ef(results: Dict[str, Dict],
         "%==============================================================================\n"
         "\\begin{table}[t]\n"
         "\\centering\n"
-        "\\caption{Biplane Simpson's ejection fraction (EF) against the clinically\n"
-        "recorded value on the CAMUS test set, computed with the official CAMUS\n"
-        "implementation at native resolution with a largest-component filter.\n"
+        "\\caption{Biplane Simpson's ejection fraction (EF) against the value\n"
+        "recorded in the CAMUS dataset on the test set, computed with the official\n"
+        "CAMUS implementation at native resolution with a largest-component filter.\n"
         "Bias and the 95\\% limits of agreement (LoA) are the Bland--Altman\n"
         "statistics over the 50 test patients. The oracle row applies the identical\n"
-        "pipeline to the ground-truth masks and bounds what any segmentation can\n"
-        "achieve. Best per column in \\textbf{bold}.}\n"
+        "pipeline to the ground-truth masks, which checks the pipeline itself. Best\n"
+        "per column in \\textbf{bold}.}\n"
         "\\label{tab:ef}\n"
         "\\small\n"
         "\\setlength{\\tabcolsep}{6pt}\n"
@@ -729,7 +899,13 @@ def gen_p1_t4_ef(results: Dict[str, Dict],
 def gen_p1_t5_quality(results_root: Path) -> Optional[str]:
     """Quality-stratified Dice table from ``quality_stratified.json`` (written
     by ``colab_session.py``). Returns ``None`` if the file is not present."""
-    cand = sorted(results_root.rglob("quality_stratified.json"))
+    # The revision tree has one file per group under session_out/; only the
+    # canonical baselines belong in this table. The first rglob hit was r1
+    # by alphabetical luck, not by rule.
+    canonical = results_root / "session_out" / "r1_canonical" / "quality_stratified.json"
+    cand = ([canonical] if canonical.exists() else
+            sorted(p for p in results_root.rglob("quality_stratified.json")
+                   if not any(part.startswith("_") for part in p.parts)))
     if not cand:
         return None
     with open(cand[0]) as f:
@@ -1764,8 +1940,10 @@ def gen_p2_t9_wilcoxon(results: Dict[str, Dict]) -> str:
 # Values that were wrong in the prose and must never come back:
 #   5.72  = nnU-Net esv_mean, mis-slotted as EF MAE in the abstract
 #   7.52  = the old fill_tables docstring placeholder for TransUNet EF MAE
-#   0.823 = a stale nnU-Net EF correlation (canonical is 0.787)
-PROSE_BLOCKLIST = ["5.72", "7.52", "0.823"]
+#   (0.823, a stale nnU-Net EF correlation, was retired in the revision:
+#   the blocklist matches values, not models, and 0.823 is now FPN-UNet's
+#   real correlation. nnU-Net's own r is held by its anchor instead.)
+PROSE_BLOCKLIST = ["5.72", "7.52"]
 
 
 def gen_canonical_anchors(results: Dict[str, Dict]) -> List[Tuple[str, str]]:
@@ -1782,11 +1960,21 @@ def gen_canonical_anchors(results: Dict[str, Dict]) -> List[Tuple[str, str]]:
 
     # EF anchors. These read the NATIVE measurement (apply_native_ef has already
     # replaced ef_metrics by the time this runs), so a regression to the
-    # resized-grid values fails the build. UNet-V1 is anchored because it leads
-    # the corrected table; nnU-Net is kept because the discussion compares it
+    # resized-grid values fails the build. The best-EF model is found, not
+    # named: the label "UNet-V1 (best)" outlived the revision that moved
+    # nnU-Net to first. nnU-Net is kept because the discussion compares it
     # against the 2019 CAMUS report.
-    add("unet_v1", "ef_mae", ".2f", "UNet-V1 EF MAE (best)", sub="ef_metrics")
-    add("nnunet", "ef_mae", ".2f", "nnU-Net EF MAE", sub="ef_metrics")
+    ef_ranked = sorted(
+        (k for k in ("unet_v1", "unet_v2", "unet_resnet", "deeplab_v3", "nnunet",
+                     "dense_context_unet", "fpn", "swin_unet", "transunet")
+         if (results.get(k, {}).get("ef_metrics") or {}).get("ef_mae") is not None),
+        key=lambda k: results[k]["ef_metrics"]["ef_mae"])
+    if ef_ranked and ef_ranked[0] != "nnunet":
+        best = ef_ranked[0]
+        add(best, "ef_mae", ".2f", f"{best} EF MAE (best)", sub="ef_metrics")
+    add("nnunet", "ef_mae", ".2f",
+        "nnU-Net EF MAE" + (" (best)" if ef_ranked[:1] == ["nnunet"] else ""),
+        sub="ef_metrics")
     add("transunet", "ef_mae", ".2f", "TransUNet EF MAE", sub="ef_metrics")
     add("nnunet", "ef_correlation", ".3f", "nnU-Net EF r", sub="ef_metrics")
     add("transunet", "dice_mean", ".4f", "TransUNet Dice")

@@ -28,6 +28,7 @@ import numpy as np  # noqa: E402
 
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT))
+BASELINE_DIR = ROOT / "results_revision" / "r1_canonical"  # see aggregate_results.py
 sys.path.insert(0, str(ROOT / "scripts" / "yolo"))
 
 plt.rcParams.update({
@@ -278,7 +279,7 @@ def main() -> None:
     ap = argparse.ArgumentParser()
     ap.add_argument("--results", default=str(ROOT / "results" / "yolo"))
     ap.add_argument("--baselines",
-                    default=str(ROOT / "results" / "base_models" / "evaluation" / "evaluation_results.json"))
+                    default=str(BASELINE_DIR / "evaluation" / "evaluation_results.json"))
     ap.add_argument("--efficiency", default=str(ROOT / "results" / "benchmark_efficiency.csv"))
     # E9_seed0 is usually deduplicated away and has no weights of its own, so
     # fall back to the best completed run that actually has a checkpoint.

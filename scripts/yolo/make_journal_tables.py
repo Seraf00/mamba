@@ -27,9 +27,11 @@ from pathlib import Path
 import numpy as np
 
 ROOT = Path(__file__).resolve().parents[2]
+sys.path.insert(0, str(ROOT))
 sys.path.insert(0, str(ROOT / "scripts" / "yolo"))
 
 import aggregate_results as A  # noqa: E402
+from metrics.camus_ef_official import EF_ORIENTATION  # noqa: E402
 
 BASE_NAME = {
     "transunet": "TransUNet", "nnunet": "nnU-Net", "unet_v1": "UNet-V1",
@@ -91,11 +93,46 @@ def table_latency(path: Path, out: Path) -> None:
     out.write_text("\n".join(L))
 
 
-def table_ef(base: Path, oracle: Path, yolo: Path, out: Path) -> None:
+def _require_orientation(files, docs) -> None:
+    """Refuse EF artefacts from before CAMUSEFCalculator.compute_ef's fix.
+
+    Their numbers look entirely plausible, so nothing downstream would notice.
+    """
+    for f, d in zip(files, docs):
+        if d.get("_ef_orientation") != EF_ORIENTATION:
+            raise SystemExit(f"{f} predates the EF orientation fix; regenerate it")
+
+
+def yolo_ef_stats(res: Path) -> tuple[dict, str] | None:
+    """YOLO's EF row: the mean over the final-configuration seeds.
+
+    Table Y1 reports the detector as the mean of three seeds, so the EF row
+    must too -- a single seed would mix estimands across tables. Each seed's
+    ``ef.json`` must carry the same TF32-off pinning as the baseline EF
+    artefact, so that the rows are computed alike; an unpinned file is
+    refused rather than silently compared.
+    """
+    files = [res / r / "ef.json" for r in SEED_RUNS]
+    if not all(f.exists() for f in files):
+        return None
+    docs = [json.loads(f.read_text()) for f in files]
+    if any((d.get("_determinism") or {}).get("tf32_matmul") is not False
+           for d in docs):
+        raise SystemExit("YOLO ef.json is not TF32-pinned; re-run "
+                         "eval_ef.py --pin full for every seed")
+    _require_orientation(files, docs)
+    keys = ("ef_mae", "ef_bias", "ef_correlation", "edv_mean")
+    return ({k: float(np.mean([d["stats"][k] for d in docs])) for k in keys},
+            f"\\textbf{{YOLO26n-seg}} (mean of {len(docs)} seeds)")
+
+
+def table_ef(base: Path, oracle: Path, yolo: tuple[dict, str] | None,
+             out: Path) -> None:
     if not base.exists():
         out.write_text("% baseline_ef_native.json not found\n")
         return
     d = json.loads(base.read_text())
+    _require_orientation([base], [d])
     # Keys beginning with "_" are provenance metadata, not models: the EF
     # artefacts carry a "_determinism" block recording the seed and precision
     # settings that produced them. Rendering it as a row emits a bare
@@ -105,19 +142,22 @@ def table_ef(base: Path, oracle: Path, yolo: Path, out: Path) -> None:
             for k, v in d.items()
             if not k.startswith("_") and isinstance(v, dict)
             and v.get("ef_mae") is not None]
-    if yolo.exists():
-        s = json.loads(yolo.read_text())["stats"]
-        rows.append(("\\textbf{YOLO26n-seg}", s.get("ef_mae"), s.get("ef_bias"),
-                     s.get("ef_correlation"), s.get("edv_mean")))
+    if yolo is not None:
+        s, label = yolo
+        rows.append((label, s["ef_mae"], s["ef_bias"],
+                     s["ef_correlation"], s["edv_mean"]))
     rows.sort(key=lambda r: r[1] if r[1] is not None else 9e9)
 
     L = [
         "\\begin{table}[t]", "\\centering",
-        "\\caption{Ejection fraction against the clinically recorded value, "
+        "\\caption{Ejection fraction against the value recorded in the dataset, "
         "computed with the official CAMUS biplane Simpson implementation at "
         "native resolution with a largest-component filter (Sec.~\\ref{sec:ef}). "
-        "The oracle row applies the identical pipeline to the ground-truth masks "
-        "and bounds what any segmentation can achieve.}",
+        "The oracle row applies the identical pipeline to the ground-truth masks, "
+        "which checks the pipeline itself. Every row is computed "
+        "with TF32 disabled. The detector row is the mean over three seeds, "
+        "one of which scores 48 of the 50 patients because for two patients it "
+        "detects no LV in at least one frame; the baselines are single runs.}",
         "\\label{tab:ef}", "\\small",
         "\\begin{tabular}{lrrrr}", "\\toprule",
         "Model & MAE (\\%) & bias (\\%) & $r$ & EDV (ml) \\\\", "\\midrule",
@@ -125,7 +165,9 @@ def table_ef(base: Path, oracle: Path, yolo: Path, out: Path) -> None:
     for n, mae, bias, r, edv in rows:
         L.append(f"{n} & {fmt(mae)} & {fmt(bias)} & {fmt(r, 3)} & {fmt(edv, 1)} \\\\")
     if oracle.exists():
-        s = json.loads(oracle.read_text())["stats"]
+        doc = json.loads(oracle.read_text())
+        _require_orientation([oracle], [doc])
+        s = doc["stats"]
         L += ["\\midrule",
               f"\\textit{{oracle (ground-truth masks)}} & {fmt(s.get('ef_mae'))} & "
               f"{fmt(s.get('ef_bias'))} & {fmt(s.get('ef_correlation'), 3)} & "
@@ -210,9 +252,9 @@ def main() -> None:
     A.main()
 
     table_latency(res / "latency_fair.json", out / "Y5_latency.tex")
-    table_ef(res / "baseline_ef_native.json",
+    table_ef(A.BASELINE_DIR / "baseline_ef_native.json",
              res / "_EF_ORACLE" / "ef_oracle.json",
-             res / "E1_filled" / "ef.json",
+             yolo_ef_stats(res),
              out / "Y6_ef.tex")
     table_seed_floor(ROOT / "results" / "yolo" / "all_runs.csv",
                      out / "Y7_seedfloor.tex")
