@@ -87,7 +87,14 @@ reproduce their protocol rather than improve on it:
 \end{itemize}
 
 We verified this reimplementation against the reference metric code on perturbed
-ground truth: HD95 agrees to $2\times10^{-12}$\,mm and ASSD exactly. Our
+ground truth: HD95 agrees to $2\times10^{-12}$\,mm and ASSD exactly.
+
+The nine baselines are the canonical models of a companion
+benchmark~\cite{mazouni2026benchmark}: each trained for exactly 100 epochs at
+batch 8 without early stopping on one NVIDIA RTX PRO 6000 Blackwell GPU, with
+TF32 disabled, and scored with the same metric code. Five of them were also
+retrained with two further seeds, which we use in Sec.~\ref{sec:results} to
+compare training runs rather than single models. Our
 implementation streams the pairwise boundary-distance computation in chunks
 rather than materialising the full distance matrix, which keeps
 native-resolution evaluation within the memory budget of the same laptop.
@@ -120,19 +127,21 @@ Simpson's biplane method of disks using the official CAMUS implementation, at
 native resolution with each view's true spacing. We verified our copy of that
 code bit-identical to the reference notebook published with the dataset: across
 all 50 test patients the maximum absolute difference in both EDV and EF is
-$0.0000$.
+$0.0000$. That check compares the two on the same arrays, so it cannot detect a
+wrong input orientation (Sec.~\ref{sec:ef}); we pass masks in image orientation,
+with rows along depth.
 
 We additionally compute an \emph{oracle}: EF derived from the ground-truth masks
-through the identical pipeline. This separates the error contributed by
-segmentation from the irreducible gap between mask-derived EF and the clinically
-recorded value, and it is the reference point against which model EF should be
-read.
+through the identical pipeline. It checks the pipeline against the EF recorded in
+the dataset, and it is the reference point against which model EF should be read.
 
 \subsection{Training configuration}
 
 Unless stated otherwise we train YOLO26n-seg initialised from COCO weights at
 $640$\,px, batch 8, for 100 epochs with early stopping (patience 30), on a
-single NVIDIA RTX~4060 Laptop GPU (8\,GB). YOLO26 is the newest generation with
+single NVIDIA RTX~4060 Laptop GPU (8\,GB). The three final seeds stopped at
+epochs 69, 85 and 94; the baselines run all 100, so the asymmetry can only
+shorten the detector's training, not the baselines'. YOLO26 is the newest generation with
 published segmentation weights and is end-to-end: it predicts a fixed instance
 set with no non-maximum suppression, which removes a data-dependent stage from
 the latency budget.

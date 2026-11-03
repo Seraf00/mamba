@@ -33,6 +33,8 @@
 \journal{Computers in Biology and Medicine}
 \bibliographystyle{elsarticle-num}
 
+\setlength{\emergencystretch}{2em}  % lets TeX break lines around long \texttt names
+
 \begin{document}
 
 \begin{frontmatter}
@@ -68,18 +70,21 @@ training-side: removing augmentation costs $0.318$\,mm, and COCO initialisation
 is worth $0.183$\,mm.
 
 Averaged over three seeds the resulting model reaches $3.809$\,mm HD95 at
-$2.7$\,M parameters --- the best in the benchmark, ahead of the strongest
-baseline by $0.271$\,mm, twice the measured seed floor --- with mean Dice
-$0.9113$, which is statistically indistinguishable from the four leading
-baselines. It is near-invariant to input resolution where encoder--decoders
+$2.7$\,M parameters --- the best in the benchmark, with every detector seed
+below all 19 baseline training runs, although the margin over the strongest
+baseline is only one seed floor --- with mean Dice $0.9113$, which is
+statistically indistinguishable from the six leading baselines. It is near-invariant to input resolution where encoder--decoders
 scale $4$--$8\times$ with pixel count.
 
 Three findings generalise beyond this architecture. Overlap has saturated on
 CAMUS, so boundary distance in millimetres is what discriminates methods.
-Single-seed ablations on this benchmark produce false positives. And the
-reference implementation for CAMUS ejection fraction selects a contour by
-position rather than area, which is harmless on ground truth but drives EF
-correlation from $r{=}0.911$ to $r{=}0.030$ on model predictions. All code, the
+Single-seed ablations on this benchmark produce false positives. And ejection
+fraction can be wrong without looking wrong. The reference implementation
+selects a contour by position rather than area, which is harmless on ground
+truth but on the worst-affected baseline raises EF error from $12.22\%$ to
+$61.62\%$. On transposed arrays the same code stays plausible while its error on
+ground-truth masks rises from $0.84\%$ to $5.44\%$, which is easily read as a
+limit of the estimator. All code, the
 machine-readable experiment plan and every run artefact are released.
 \end{abstract}
 

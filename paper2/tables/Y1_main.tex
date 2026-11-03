@@ -11,16 +11,16 @@
 \toprule
 Model & Paradigm & Dice & HD95 (mm) & Params (M) \\
 \midrule
-TransUNet$^{\dagger}$      & Hybrid      & \textbf{0.9121} & 4.08 & 102.1 \\
+nnU-Net$^{\dagger}$        & CNN         & \textbf{0.9164} & 3.95 & 15.6 \\
+DeepLabV3+$^{\dagger}$     & CNN         & 0.9122 & 4.11 & 40.3 \\
 YOLO26-seg (ours, mean of 3 seeds) & Detector    & 0.9113 & \textbf{3.81} & 2.7 \\
-nnU-Net$^{\dagger}$        & CNN         & 0.9099 & 4.27 & 15.6 \\
-UNet-V1$^{\dagger}$        & CNN         & 0.9085 & 4.62 & 31.0 \\
-UNet-ResNet$^{\dagger}$    & CNN         & 0.9081 & 4.26 & 29.1 \\
-UNet-V2$^{*}$              & CNN         & 0.8963 & 5.29 & 33.0 \\
-Swin-UNet$^{*}$            & Transformer & 0.8882 & 5.08 & 41.8 \\
-DeepLabV3+$^{*}$           & CNN         & 0.8602 & 5.71 & 40.3 \\
-FPN-UNet$^{*}$             & CNN         & 0.8596 & 6.21 & 32.2 \\
-DenseContextU-Net$^{*}$    & CNN         & 0.8505 & 8.29 & 2.2 \\
+UNet-V2$^{\dagger}$        & CNN         & 0.9112 & 4.24 & 33.0 \\
+UNet-V1$^{\dagger}$        & CNN         & 0.9108 & 4.41 & 31.0 \\
+TransUNet$^{\dagger}$      & Hybrid      & 0.9107 & 4.18 & 102.1 \\
+UNet-ResNet$^{\dagger}$    & CNN         & 0.9104 & 4.14 & 29.1 \\
+FPN-UNet$^{*}$             & CNN         & 0.9043 & 4.28 & 32.2 \\
+DenseContextU-Net$^{*}$    & CNN         & 0.8805 & 7.00 & 2.2 \\
+Swin-UNet$^{*}$            & Transformer & 0.8551 & 6.85 & 41.8 \\
 \bottomrule
 \end{tabular}
 \end{table*}

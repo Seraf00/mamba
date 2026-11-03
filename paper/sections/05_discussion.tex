@@ -2,79 +2,97 @@
 \section{Discussion}
 \label{sec:discussion}
 
-\subsection{Which architectural family wins on CAMUS?}
+\subsection{Which architecture wins on CAMUS?}
 \label{sec:disc-families}
 
-The top tier of our benchmark is mixed across paradigms, and no single
-architecture wins on every axis. The hybrid CNN--Transformer TransUNet leads on
-bulk Dice and HD95 and holds the highest EF correlation; the pure CNN UNet-V1
-attains the lowest EF MAE ($6.62\%$) and the tightest Bland--Altman bias
-($-0.42\%$); and nnU-Net leads on parameter efficiency while sitting mid-table
-on EF at $8.32\%$. The difference between TransUNet and nnU-Net on mean Dice is
-$0.0023$, below the Bonferroni-corrected significance threshold.
+One architecture leads on overlap and boundary. nnU-Net, a pure CNN
+trained from scratch at $15.6$~M parameters, has the highest mean Dice,
+every highest per-class Dice and IoU, the lowest HD95 and ASSD, and the
+highest Dice in every image-quality grade. The axes differ in how far that
+lead can be trusted. On Dice it holds up twice over: the patient-level test
+separates nnU-Net from every architecture except DeepLabV3+, and its worst
+seed matches or beats every other seeded architecture's best. On HD95 it does
+not: one UNet-ResNet seed beats nnU-Net's canonical value. On EF it does not
+lead at all. DeepLabV3+ has the lowest canonical MAE, but one architecture moves
+by up to $1.04$ points across seeds, more than the $0.76$-point spread among the
+six leaders, so EF does not separate them in either direction.
 
-A practitioner choosing among them should therefore be guided not by Dice but
-by the axis they actually care about: deployment constraints favour nnU-Net at
-$6.5\times$ fewer parameters, clinical EF agreement favours UNet-V1, and
-contour precision favours TransUNet. That these three come apart is itself the
-finding --- a single leaderboard column would have concealed it.
+Behind nnU-Net, five architectures --- DeepLabV3+, UNet-V2, UNet-V1,
+TransUNet, and UNet-ResNet --- are statistically indistinguishable, and
+their order changes with the aggregation unit. That band mixes pure CNNs
+with the one hybrid, so it says nothing about paradigms.
 
-The pure-Transformer family (Swin-UNet) is competitive on bulk Dice
-($0.8882$) but visibly worse on EF (MAE $9.44\%$, $r = 0.640$ --- the lowest
-correlation of any architecture in the benchmark). This
-finding is consistent with reports that pure-attention models, despite
-strong overall overlap, can produce boundary contours that are subtly
-biased \citep{chen2021transunet}, an effect that compounds when
-contours feed Simpson's biplane volumetric integration.
+We therefore make no claim at the level of architectural \emph{families}.
+The benchmark contains seven CNNs, one hybrid, and one pure Transformer, so
+any family-level statement would rest on a single model for two of the three
+paradigms. The finding is narrower: on CAMUS, under one shared protocol,
+these nine architectures resolve into nnU-Net, an equivalent band of five,
+and three weaker models.
 
-The bottom of the table is occupied by FPN-UNet, DeepLabV3+, and
-DenseContextU-Net. All three were designed for natural-image semantic
-segmentation (FPN/ASPP) or for image classification (dense connectivity)
-respectively. Their underperformance on CAMUS is consistent with the
-hypothesis that medical-segmentation-specific designs (U-Net's skip
-hierarchy, nnU-Net's training recipe) matter more on this dataset than
-generic semantic-segmentation prowess.
+Swin-UNet, the one pure Transformer, is last on Dice and far last on EF
+(MAE $12.22\%$, $r = 0.573$, bias $-10.02\%$). The bias is the informative
+part: Swin-UNet's EF errors run in one direction, which is the signature of
+contours that are systematically displaced rather than noisy, and Simpson's
+integration compounds such a displacement instead of averaging it out
+\citep{chen2021transunet}. Its position should nonetheless be read as a
+single run. Swin-UNet was not in the seed study, it reached $6.86\%$ in the
+preliminary round, and Swin-based configurations in our companion study varied
+between replicate runs by an order of magnitude more than the architectures we
+did seed.
 
 \subsection{Comparison to the published CAMUS baselines}
 \label{sec:disc-leaderboard}
 
-The original CAMUS paper \citep{leclerc2019} reported nnU-Net HD95
-$\approx 4.3$~mm and EF MAE $\sim$$9\%$. Our reproduced nnU-Net under the
-unified protocol reaches HD95 $4.27$~mm and EF MAE $8.32\%$
-($r = 0.783$).
-Both axes
-therefore behave the same way, and it is not the way we first read them:
-boundary accuracy is statistically indistinguishable from the 2019 result,
-and so, very nearly, is EF.
+Our reproduced nnU-Net reaches a full LV-endo Hausdorff distance of
+$4.67$~mm at ED and $4.51$~mm at ES, and EF MAE $4.80\%$ ($r = 0.867$), with
+HD95 of $3.95$--$4.13$~mm and EF MAE of $4.56$--$4.80\%$ across its three seeds.
+The leaderboard's nnU-Net entry reports $4.3$ and $4.2$~mm and $4.7\%$
+($r = 0.857$) \citep{ling2023, camusleaderboard}, and the original paper's best
+U-Net $5.3$ and $5.5$~mm and $5.3\%$ ($r = 0.823$) on a different patient
+selection \citep{leclerc2019}. An independent EF figure this close is reassuring,
+given what the fault below did to ours. It also sets expectations: our protocol
+reproduces the state of the art rather than beating it, and the leaderboard's
+best EF entries, at $4.0\%$, remain ahead of every canonical model here.
 
-This is a negative result about protocol, and we state it as such because
-an earlier version of this analysis reported the opposite. Computing EF from
-predictions on the resized $256 \times 256$ grid while passing the native
-pixel spacing yields ventricular volumes near $10$~ml against a true
-$\approx 108$~ml, and the error does not cancel in the EF ratio. Every EF
-number in this paper is now computed at native resolution with the official
-CAMUS implementation; Section~\ref{sec:results-clinical} reports the result, and the
-ground-truth oracle at $5.44\%$ bounds it.
+Across rounds, nnU-Net barely moved: $4.58\%$ on the preliminary checkpoints and
+$4.80\%$ here, inside its own seed range. Other architectures moved a great deal
+with no architectural change. Between the rounds the batch size went from $32$
+to $8$ and the schedule from early stopping to the full $100$ epochs, and
+DeepLabV3+ fell from $8.60\%$ to $4.44\%$, DenseContextU-Net from $9.66\%$ to
+$6.16\%$, and FPN-UNet from $8.98\%$ to $6.30\%$, while Swin-UNet rose from
+$6.86\%$ to $12.22\%$. Early stopping had cut DeepLabV3+ and FPN-UNet short at
+under $40$ epochs, so for them EF followed the same protocol effect as Dice.
+DenseContextU-Net and Swin-UNet ran all $100$ epochs in both rounds, so their
+moves come from the batch size or the training run, which a single seed of each
+cannot separate.
 
-We therefore read the contour \emph{and} the derived clinical quantity as
-close to their respective ceilings on CAMUS --- the first set by annotation
-variability, which is of the same order as the differences we measure between
-architectures, and the second by the biplane estimator itself. Three
-training-protocol upgrades made standard since 2019 are nonetheless worth
-recording, because they are what makes the reproduction possible at all:
+The EF figures rest on two corrections worth stating. Computing EF from
+predictions on the resized $256 \times 256$ grid while passing the native pixel
+spacing yields ventricular volumes near $10$~ml against a true $\approx 96$~ml,
+and the error only partly cancels in the ratio: on ground-truth masks it moves a
+patient's EF by $3.3$ points on average and by up to $10$. Transposing the arrays
+is the second, described in Section~\ref{sec:results-clinical}. Every EF number
+in this paper is computed at native resolution, in image orientation, with the
+official CAMUS implementation, and the ground-truth oracle at $0.84\%$ checks it.
+
+We therefore read the contour as close to its ceiling on CAMUS, set by
+annotation variability of the same order as the differences we measure
+between architectures, and the derived EF as limited by that same contour: the
+oracle shows that nearly all of the remaining error comes from the segmentation.
+Three training-protocol choices that
+have become standard since 2019 are part of the protocol held fixed here:
 \begin{enumerate}[leftmargin=*,nosep]
 \item Cosine-with-warm-restarts learning-rate schedule with
       $10$-epoch warmup, in place of the original ReduceLROnPlateau.
-\item Mixed-precision training (FP16 AMP), which allows larger effective
-      batch sizes and smoother loss landscapes.
+\item Mixed-precision training (FP16 AMP).
 \item Composite loss with an explicit boundary term
       \citep{kervadec2019}, which directly penalises the
       Hausdorff-relevant boundary error.
 \end{enumerate}
-This is a useful baseline calibration point for the field: cross-paper
-comparisons of CAMUS results from before $\sim 2021$ to after should be
-read with the understanding that protocol changes alone produce
-sub-millimetre HD95 improvements at constant architecture.
+The two rounds of this benchmark are themselves the clearest calibration
+point we can offer: the same architecture's EF MAE moved by up to $5.4$ points
+between them with no architectural change at all. Cross-paper comparisons on
+CAMUS should be read with that magnitude in mind.
 
 \subsection{A boundary-metric pitfall, and what it implies for the
 literature}
@@ -94,11 +112,12 @@ predictions, with no internal inconsistency to notice.
 
 On CAMUS the factor is $\approx 2.2$ (native acquisitions average
 $630 \times 519$ against a $256 \times 256$ network grid), and the
-consequence is not cosmetic. It moves our best model from $1.82$~mm to
-$4.08$~mm, and thereby converts ``roughly twice as accurate as the
-published baseline'' into ``indistinguishable from the published
-baseline.'' Both numbers come from the same weights and the same test
-split; only the measurement convention differs.
+consequence is not cosmetic. In the preliminary round of this benchmark
+it moved the then-best model from $1.82$~mm to $4.08$~mm, and thereby
+converted ``roughly twice as accurate as the published baseline'' into
+``indistinguishable from the published baseline.'' Both numbers came from
+the same weights and the same test split; only the measurement convention
+differed.
 
 We therefore suggest reading sub-$2$~mm HD95 values on CAMUS with
 caution, and we make no claim about which published results are affected
@@ -113,72 +132,76 @@ consistent with the broader finding of \citet{isensee2024revisited} and
 \citet{kazaj2025claims} that apparent architectural progress in medical
 segmentation frequently does not survive standardised validation. Our own
 benchmark is an instance of that pattern rather than an exception to it:
-once measurement is held fixed, nine architectures spanning three
-paradigms separate by less than the noise floor on the boundary axis.
+once measurement is held fixed, the seven leading architectures separate
+by less than half a millimetre on the boundary axis, about twice the
+seed-to-seed spread of a single architecture.
 
 \subsection{Design choices that matter}
 \label{sec:disc-design}
 
-Aggregating across our nine architectures, several design choices
-correlate with strong performance:
+Aggregating across our nine architectures, several design choices can be
+weighed against the results:
 
 \begin{itemize}[leftmargin=*,nosep]
 \item \textbf{Pretrained encoders.} Five of the nine architectures
       initialise their encoder from ImageNet or BiT weights (TransUNet,
       UNet-ResNet, Swin-UNet, FPN-UNet, DeepLabV3+; Table~\ref{tab:archs}).
-      Pretraining is nonetheless neither necessary nor sufficient for
-      top-tier accuracy on CAMUS: the two scratch-trained models nnU-Net and
-      UNet-V1 place second and fourth on mean Dice --- ahead of the
-      pretrained Swin-UNet, FPN-UNet, and DeepLabV3+ --- and UNet-V1 also
-      attains the best EF agreement of any architecture tested. Encoder
-      pretraining thus appears to help mainly where
-      an architecture's from-scratch inductive bias is weaker, rather than
-      conferring a uniform advantage on this dataset.
-\item \textbf{Deep skip connections} (every U-Net-shaped architecture
-      except DeepLabV3+). DeepLabV3+'s lightweight decoder, while
-      efficient, appears to limit high-resolution boundary precision on
-      CAMUS.
+      Pretraining is neither necessary nor sufficient for top-tier accuracy
+      on CAMUS: the scratch-trained nnU-Net is first, the scratch-trained
+      UNet-V2 and UNet-V1 sit inside the leading band, and the pretrained
+      Swin-UNet is last.
+\item \textbf{Training to convergence.} In the preliminary round,
+      DeepLabV3+ placed near the bottom and we attributed this to its
+      lightweight decoder limiting boundary precision. Retrained for the
+      full schedule it is second on both Dice and HD95. The weakness was
+      truncated training, not the decoder, and we withdraw the
+      architectural explanation.
 \item \textbf{Boundary-aware loss} (used uniformly in our protocol).
       This is a protocol choice rather than an architecture choice. Since
-      our HD95 matches rather than beats the published baseline, we make
-      no claim that it improves absolute boundary accuracy; its role here
-      is to hold the boundary objective constant across all nine
-      architectures so that the comparison is like-for-like.
-\item \textbf{Auto-configuration} (nnU-Net's distinguishing feature).
-      The nnU-Net framework produces a competitive model on this dataset
-      with $\sim$$15$~M parameters --- substantially smaller than any
-      pretrained-encoder architecture --- by selecting patch size, batch
-      size, and augmentation strategy from data statistics.
+      our HD95 matches the published baseline or improves on it only
+      marginally, we make no claim that it improves absolute boundary
+      accuracy; its role here is to hold the boundary objective constant
+      across all nine architectures so that the comparison is like-for-like.
+\item \textbf{nnU-Net's topology.} The nnU-Net framework normally selects
+      patch size, batch size, and augmentation from data statistics. Under
+      our shared protocol none of that recipe is used: nnU-Net trains at
+      the same batch size, schedule, loss, and augmentation as every other
+      model. Its lead therefore comes from the auto-configured network
+      itself, at $\sim$$15$~M parameters --- smaller than any
+      pretrained-encoder architecture in the benchmark.
 \end{itemize}
 
 \subsection{Clinical implications}
 \label{sec:disc-clinical}
 
-For deployment in echocardiographic LVEF assessment, the choice between
-the four top-tier architectures should be driven by three criteria:
-(i) clinical accuracy target, (ii) hardware constraints, and (iii)
-inference-time latency budget.
+For echocardiographic LVEF assessment on data resembling CAMUS, the
+benchmark gives one recommendation and one caution.
 \begin{itemize}[leftmargin=*,nosep]
-\item For \emph{tightest EF agreement}, UNet-V1 attains the lowest EF MAE
-      ($6.56\%$) and TransUNet the smallest Bland--Altman bias
-      ($-0.54\%$). The two differ by less than the run-to-run variation
-      documented in Sec.~\ref{sec:results-clinical}, so we do not
-      recommend one over the other on this axis.
-\item For \emph{maximum boundary accuracy} at deployment-irrelevant cost,
-      TransUNet has the lowest HD95 ($4.08$~mm).
-\item For \emph{edge / portable ultrasound deployment} where
-      parameters and latency dominate, nnU-Net at $15.6$~M parameters
-      remains the best trade-off; no smaller architecture in our
-      benchmark reaches comparable Dice.
+\item \emph{Use nnU-Net by default.} It is the most accurate architecture
+      on overlap and boundary, its Dice lead survives retraining, and it is
+      also among the cheapest to run ($15.6$~M parameters, $2.4$~ms per image).
+      We find no axis on which another architecture in this benchmark is
+      reliably better.
+\item \emph{Do not choose among the leading models on EF.} The six leading
+      architectures span $0.76$ points of EF MAE, while a single architecture
+      moves by up to $1.04$ points between seeds. A difference of that size in
+      a published EF table is as likely to be the training run as the
+      architecture.
+\item \emph{Check an EF pipeline on ground-truth masks first.} They should
+      reproduce the recorded EF to well under a point. If they do not, the
+      pipeline is at fault, whatever its output looks like.
 \end{itemize}
-None of the four top-tier models reach below-$5\%$ EF MAE in this study,
-indicating that human-level cardiologist agreement is still a target
-boundary for the field rather than a solved problem.
+The six leading models reach $4.44$--$5.20\%$ EF MAE at their canonical seeds, and
+perfect masks reach $0.84\%$ under the same estimator. Agreement with the recorded
+EF is therefore limited mainly by segmentation, and small contour errors that barely
+move Dice still matter here. The leaderboard's best entries at $4.0\%$ suggest there
+is more to recover, although with an intra-observer level of $4.7\%$ further gains
+may reproduce one annotator's habits rather than the anatomy.
 
 \subsection{Limitations and future work}
 \label{sec:disc-limits}
 
-We acknowledge five limitations.
+We acknowledge seven limitations.
 
 \begin{enumerate}[leftmargin=*,nosep]
 \item \textbf{Single-dataset.} All evaluation is on CAMUS. A cross-dataset
@@ -192,32 +215,42 @@ We acknowledge five limitations.
 \item \textbf{Test set size.} The CAMUS official test set is 50 patients
       ($200$ ED+ES frames). All point estimates are reported with
       bootstrap $95\%$ confidence intervals to reflect this.
+\item \textbf{Partial seed coverage.} Five of the nine architectures were
+      trained with three seeds. Swin-UNet, DenseContextU-Net, FPN-UNet, and
+      UNet-V2 were trained once, and Swin-UNet is the architecture whose
+      relatives replicated worst in our companion study.
+\item \textbf{One precision exception.} FPN-UNet was trained in bfloat16
+      because its FP16 run diverged; all others used FP16. Paired runs
+      suggest this costs it $0.01$--$0.02$ Dice.
 \item \textbf{No SSM models.} The recent wave of selective state space
-      models (Mamba family) is the subject of a separate, dedicated study
-      (a companion study), and is deliberately excluded
-      from the present benchmark to maintain clean three-paradigm
-      framing.
+      models (Mamba family) is the subject of a separate, dedicated
+      companion study and is deliberately excluded from the present
+      benchmark.
 \item \textbf{Single training protocol.} A single shared protocol is the
       goal of this benchmark, but some architectures may benefit from
       protocol-specific tuning (\emph{e.g.,} larger batch sizes for
       pretrained Transformers). Per-architecture hyperparameter searches
-      could shift rankings within the top-tier band.
+      could shift rankings within the leading band.
 \end{enumerate}
 
 \subsection{Take-home messages}
 \label{sec:disc-takehome}
 
 \begin{enumerate}[leftmargin=*,nosep]
-\item No single architectural family dominates CAMUS. Hybrid
-      (TransUNet) leads on bulk Dice; pure CNN (nnU-Net) leads on EF
-      accuracy and parameter efficiency. Pure Transformer (Swin-UNet) is
-      competitive on Dice but degraded on EF.
-\item Training-protocol modernisation (cosine schedule, AMP, boundary
-      loss) accounts for most of the $\sim$$2\times$ improvement in
-      HD95 over the original CAMUS baselines, independent of
-      architecture.
+\item nnU-Net is the best of these nine architectures on CAMUS on overlap
+      and boundary, and the second smallest. Its Dice lead survives both the
+      patient-level test and retraining with new seeds; its HD95 lead does not.
+\item Behind it, five architectures spanning CNN and hybrid designs are
+      statistically equivalent. Their published order is noise.
+\item Protocol mattered more than any architectural difference among the
+      leaders. Training to convergence moved DeepLabV3+ from near the
+      bottom of the table to second and its EF MAE from $8.60\%$ to $4.44\%$.
+\item EF does not rank the leading architectures. A single architecture
+      varies by up to $1.04$ points across seeds, more than the $0.76$-point
+      spread among the six leaders.
+\item EF error is segmentation error. Ground-truth masks reproduce the recorded
+      EF at $0.84\%$ MAE in image orientation; transposed, the same code gives a
+      plausible $5.44\%$ that looks like a limit of the estimator.
 \item LV-epicardium remains the hardest of the three foreground classes
-      across every architectural family.
-\item The accuracy--parameter Pareto frontier is dominated by nnU-Net at
-      the efficient end and TransUNet at the high-accuracy end.
+      for every architecture.
 \end{enumerate}

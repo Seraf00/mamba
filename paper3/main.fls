@@ -319,9 +319,6 @@ INPUT .\tables\Y7_seedfloor.tex
 INPUT .\tables\Y7_seedfloor.tex
 INPUT .\tables\Y7_seedfloor.tex
 INPUT tables\Y7_seedfloor.tex
-INPUT C:\Users\mazou\AppData\Local\Programs\MiKTeX\fonts\vf\public\txfonts\t1xr.vf
-INPUT C:\Users\mazou\AppData\Local\Programs\MiKTeX\fonts\tfm\public\txfonts\rtxptmr.tfm
-INPUT C:\Users\mazou\AppData\Local\Programs\MiKTeX\fonts\tfm\public\txfonts\rtxr.tfm
 INPUT .\tables\Y3_ceiling.tex
 INPUT .\tables\Y3_ceiling.tex
 INPUT .\tables\Y3_ceiling.tex
@@ -338,6 +335,9 @@ INPUT C:\Users\mazou\AppData\Local\Programs\MiKTeX\fonts\tfm\public\amsfonts\sym
 INPUT C:\Users\mazou\AppData\Local\Programs\MiKTeX\fonts\tfm\public\amsfonts\symbols\msbm10.tfm
 INPUT C:\Users\mazou\AppData\Local\Programs\MiKTeX\fonts\tfm\public\txfonts\txsyc.tfm
 INPUT C:\Users\mazou\AppData\Local\Programs\MiKTeX\fonts\tfm\public\txfonts\txexa.tfm
+INPUT C:\Users\mazou\AppData\Local\Programs\MiKTeX\fonts\vf\public\txfonts\t1xr.vf
+INPUT C:\Users\mazou\AppData\Local\Programs\MiKTeX\fonts\tfm\public\txfonts\rtxptmr.tfm
+INPUT C:\Users\mazou\AppData\Local\Programs\MiKTeX\fonts\tfm\public\txfonts\rtxr.tfm
 INPUT .\tables\Y2_ablation.tex
 INPUT .\tables\Y2_ablation.tex
 INPUT .\tables\Y2_ablation.tex

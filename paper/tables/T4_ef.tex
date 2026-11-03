@@ -6,13 +6,13 @@
 %==============================================================================
 \begin{table}[t]
 \centering
-\caption{Biplane Simpson's ejection fraction (EF) against the clinically
-recorded value on the CAMUS test set, computed with the official CAMUS
-implementation at native resolution with a largest-component filter.
+\caption{Biplane Simpson's ejection fraction (EF) against the value
+recorded in the CAMUS dataset on the test set, computed with the official
+CAMUS implementation at native resolution with a largest-component filter.
 Bias and the 95\% limits of agreement (LoA) are the Bland--Altman
 statistics over the 50 test patients. The oracle row applies the identical
-pipeline to the ground-truth masks and bounds what any segmentation can
-achieve. Best per column in \textbf{bold}.}
+pipeline to the ground-truth masks, which checks the pipeline itself. Best
+per column in \textbf{bold}.}
 \label{tab:ef}
 \small
 \setlength{\tabcolsep}{6pt}
@@ -20,17 +20,17 @@ achieve. Best per column in \textbf{bold}.}
 \toprule
 Architecture       & {MAE (\%)} & {$r$} & {Bias (\%)} & {95\% LoA (\%)} \\
 \midrule
-UNet-V1            & \textbf{6.62} & 0.825 & -0.42 & [-15.7, +14.8] \\
-TransUNet          & 7.36 & \textbf{0.826} & -1.20 & [-19.4, +17.0] \\
-UNet-ResNet        & 7.42 & 0.807 & -0.98 & [-18.2, +16.2] \\
-UNet-V2            & 7.56 & 0.781 & +0.80 & [-16.7, +18.3] \\
-nnU-Net            & 8.32 & 0.783 & +0.76 & [-19.7, +21.2] \\
-DenseContextU-Net  & 9.38 & 0.763 & -7.22 & [-25.6, +11.2] \\
-Swin-UNet          & 9.44 & 0.640 & -1.96 & [-23.9, +20.0] \\
-DeepLabV3+         & 9.58 & 0.706 & -7.14 & [-26.9, +12.6] \\
-FPN-UNet           & 10.60 & 0.704 & -8.52 & [-29.1, +12.1] \\
+DeepLabV3+         & \textbf{4.44} & \textbf{0.887} & -2.12 & [-13.9, +9.6] \\
+UNet-V1            & 4.70 & 0.868 & -0.94 & [-13.7, +11.8] \\
+nnU-Net            & 4.80 & 0.867 & -1.60 & [-14.4, +11.2] \\
+TransUNet          & 4.84 & 0.875 & -1.28 & [-13.9, +11.4] \\
+UNet-ResNet        & 5.04 & 0.873 & -2.00 & [-14.4, +10.4] \\
+UNet-V2            & 5.20 & 0.840 & -0.60 & [-14.6, +13.4] \\
+DenseContextU-Net  & 6.16 & 0.883 & -4.96 & [-17.1, +7.2] \\
+FPN-UNet           & 6.30 & 0.861 & -3.50 & [-16.6, +9.6] \\
+Swin-UNet          & 12.22 & 0.573 & -10.02 & [-31.7, +11.6] \\
 \midrule
-\textit{oracle (ground-truth masks)} & 5.44 & 0.863 & +3.12 & [-11.8, +18.0] \\
+\textit{oracle (ground-truth masks)} & 0.84 & 0.941 & +0.68 & [-7.9, +9.3] \\
 \bottomrule
 \end{tabular}
 \end{table}

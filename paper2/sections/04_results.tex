@@ -5,11 +5,15 @@
 
 Table~\ref{tab:main} places the default YOLO configuration alongside nine
 baselines. Averaged over three seeds YOLO26n-seg reaches $0.9113$ Dice and
-$3.809$\,mm HD95 at $2.7$\,M parameters, against $0.9121$/$4.081$\,mm for
-TransUNet ($102$\,M). The axes differ: on HD95 it is best in the benchmark by
-$0.271$\,mm, twice the seed floor; on Dice it is indistinguishable from the four
-leading baselines, tested over the $50$ patients with seeds averaged. Seed~0
-scored over frames would instead give $0.9151$ and eight of nine.
+$3.809$\,mm HD95 at $2.7$\,M parameters, against $0.9164$/$3.947$\,mm for
+nnU-Net ($15.6$\,M). The axes differ. On HD95 it is best in the benchmark: the
+margin over nnU-Net, $0.138$\,mm, is only one seed floor, but every detector
+seed ($3.74$--$3.87$\,mm) lies below all 19 baseline training runs
+($3.93$--$7.00$\,mm), which include two further seeds of five of the
+architectures. On Dice it trails nnU-Net by $0.0051$ and is
+indistinguishable from it and the next five baselines, tested over the $50$
+patients with seeds averaged. Seed~0 scored over frames would instead give
+$0.9151$ and seven of nine.
 
 \input{tables/Y1_main}
 
@@ -41,20 +45,22 @@ faster than every baseline; end-to-end inference is $11.8$\,ms. Neither FP16
 \subsection{Ejection fraction}
 
 EF requires pairing each patient's ED and ES predictions in both views. With the
-official CAMUS biplane Simpson implementation at native resolution, YOLO reaches
-$9.24\%$ MAE at $r{=}0.756$: within the baselines' range ($6.66$--$9.74\%$,
-$r{=}0.640$--$0.827$) but not leading them, so we claim no EF advantage. The
-ceiling matters more than the ranking -- the \emph{ground-truth} masks through
-the same pipeline give $5.44\%$ MAE at $r{=}0.863$, the irreducible gap between
-mask-derived and clinically recorded EF, which consumes most of every model's
-error.
+official CAMUS biplane Simpson implementation at native resolution, TF32
+disabled as for the baselines, YOLO reaches $4.79\%$ MAE at $r{=}0.880$ (seed
+mean; seeds $4.62$--$4.90\%$): level with the six leading baselines
+($4.44$--$5.20\%$), whose order seeds reshuffle, so we claim no EF advantage. The
+\emph{ground-truth} masks through the same pipeline give $0.84\%$ MAE at
+$r{=}0.941$, so the remaining error is segmentation error, at the intra-observer
+level of $4.7\%$~\cite{camusleaderboard}.
 
-One implementation note with wider consequences: the official Simpson code takes
+Two implementation notes with wider consequences. The official Simpson code takes
 the first contour by position rather than the largest. Ground truth is
-single-component so this never manifests, but predictions carry occasional
-spurious blobs -- on one baseline $6\%$ of frames -- which sufficed to drive EF
-correlation from $r{=}0.911$ to $r{=}0.030$. A largest-component filter is
-mandatory when computing EF from predictions.
+single-component so this never manifests, but predictions can carry spurious
+blobs. Seven of nine baselines escape the fault; on Swin-UNet, removing the filter
+raises EF MAE from $12.22\%$ to $61.62\%$ and $r$ falls from $0.573$ to $-0.024$.
+The code also assumes rows along depth: on the $(x,y)$ arrays a common NIfTI reader
+returns, it stays plausible while the oracle's error rises to $5.44\%$. Score
+ground-truth masks first.
 
 \subsection{Discussion}
 

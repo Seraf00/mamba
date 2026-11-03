@@ -1,4 +1,4 @@
-This is pdfTeX, Version 3.141592653-2.6-1.40.26 (MiKTeX 24.4) (preloaded format=pdflatex 2024.9.14)  1 SEP 2026 06:31
+This is pdfTeX, Version 3.141592653-2.6-1.40.26 (MiKTeX 24.4) (preloaded format=pdflatex 2024.9.14)  3 NOV 2026 08:46
 entering extended mode
  restricted \write18 enabled.
  %&-line parsing enabled.
@@ -706,7 +706,7 @@ Package uniquecounter Info: New unique counter `rerunfilecheck' on input line 2
 )
 \Hy@SectionHShift=\skip62
 )
-Package hyperref Info: Option `colorlinks' set `true' on input line 22.
+Package hyperref Info: Option `colorlinks' set `true' on input line 24.
 
 (C:\Users\mazou\AppData\Local\Programs\MiKTeX\tex/latex/enumitem\enumitem.sty
 Package: enumitem 2019/06/20 v3.9 Customized lists
@@ -749,7 +749,7 @@ Package caption Info: New subtype `subfigure' on input line 238.
 Package caption Info: New subtype `subtable' on input line 238.
 \c@subtable=\count314
 )
-LaTeX Font Info:    Trying to load font information for T1+txr on input line 44
+LaTeX Font Info:    Trying to load font information for T1+txr on input line 47
 .
 
 (C:\Users\mazou\AppData\Local\Programs\MiKTeX\tex/latex/txfonts\t1txr.fd
@@ -758,48 +758,48 @@ File: t1txr.fd 2000/12/15 v3.1
 (main.aux)
 \openout1 = `main.aux'.
 
-LaTeX Font Info:    Checking defaults for OML/txmi/m/it on input line 44.
+LaTeX Font Info:    Checking defaults for OML/txmi/m/it on input line 47.
 LaTeX Font Info:    Trying to load font information for OML+txmi on input line 
-44.
+47.
 
 (C:\Users\mazou\AppData\Local\Programs\MiKTeX\tex/latex/txfonts\omltxmi.fd
 File: omltxmi.fd 2000/12/15 v3.1
 )
-LaTeX Font Info:    ... okay on input line 44.
-LaTeX Font Info:    Checking defaults for OMS/txsy/m/n on input line 44.
+LaTeX Font Info:    ... okay on input line 47.
+LaTeX Font Info:    Checking defaults for OMS/txsy/m/n on input line 47.
 LaTeX Font Info:    Trying to load font information for OMS+txsy on input line 
-44.
+47.
 
 (C:\Users\mazou\AppData\Local\Programs\MiKTeX\tex/latex/txfonts\omstxsy.fd
 File: omstxsy.fd 2000/12/15 v3.1
 )
-LaTeX Font Info:    ... okay on input line 44.
-LaTeX Font Info:    Checking defaults for OT1/cmr/m/n on input line 44.
-LaTeX Font Info:    ... okay on input line 44.
-LaTeX Font Info:    Checking defaults for T1/cmr/m/n on input line 44.
-LaTeX Font Info:    ... okay on input line 44.
-LaTeX Font Info:    Checking defaults for TS1/cmr/m/n on input line 44.
-LaTeX Font Info:    ... okay on input line 44.
-LaTeX Font Info:    Checking defaults for OMX/txex/m/n on input line 44.
+LaTeX Font Info:    ... okay on input line 47.
+LaTeX Font Info:    Checking defaults for OT1/cmr/m/n on input line 47.
+LaTeX Font Info:    ... okay on input line 47.
+LaTeX Font Info:    Checking defaults for T1/cmr/m/n on input line 47.
+LaTeX Font Info:    ... okay on input line 47.
+LaTeX Font Info:    Checking defaults for TS1/cmr/m/n on input line 47.
+LaTeX Font Info:    ... okay on input line 47.
+LaTeX Font Info:    Checking defaults for OMX/txex/m/n on input line 47.
 LaTeX Font Info:    Trying to load font information for OMX+txex on input line 
-44.
+47.
 
 (C:\Users\mazou\AppData\Local\Programs\MiKTeX\tex/latex/txfonts\omxtxex.fd
 File: omxtxex.fd 2000/12/15 v3.1
 )
-LaTeX Font Info:    ... okay on input line 44.
-LaTeX Font Info:    Checking defaults for U/txexa/m/n on input line 44.
+LaTeX Font Info:    ... okay on input line 47.
+LaTeX Font Info:    Checking defaults for U/txexa/m/n on input line 47.
 LaTeX Font Info:    Trying to load font information for U+txexa on input line 4
-4.
+7.
 
 (C:\Users\mazou\AppData\Local\Programs\MiKTeX\tex/latex/txfonts\utxexa.fd
 File: utxexa.fd 2000/12/15 v3.1
 )
-LaTeX Font Info:    ... okay on input line 44.
-LaTeX Font Info:    Checking defaults for PD1/pdf/m/n on input line 44.
-LaTeX Font Info:    ... okay on input line 44.
-LaTeX Font Info:    Checking defaults for PU/pdf/m/n on input line 44.
-LaTeX Font Info:    ... okay on input line 44.
+LaTeX Font Info:    ... okay on input line 47.
+LaTeX Font Info:    Checking defaults for PD1/pdf/m/n on input line 47.
+LaTeX Font Info:    ... okay on input line 47.
+LaTeX Font Info:    Checking defaults for PU/pdf/m/n on input line 47.
+LaTeX Font Info:    ... okay on input line 47.
 
 (C:\Users\mazou\AppData\Local\Programs\MiKTeX\tex/context/base/mkii\supp-pdf.mk
 ii
@@ -862,7 +862,7 @@ File: epstopdf-sys.cfg 2021/03/18 v2.0 Configuration of epstopdf for MiKTeX
 * \@reversemarginfalse
 * (1in=72.27pt=25.4mm, 1cm=28.453pt)
 
-Package hyperref Info: Link coloring ON on input line 44.
+Package hyperref Info: Link coloring ON on input line 47.
 (main.out) (main.out)
 \@outlinefile=\write4
 \openout4 = `main.out'.
@@ -870,33 +870,33 @@ Package hyperref Info: Link coloring ON on input line 44.
 Package caption Info: Begin \AtBeginDocument code.
 Package caption Info: End \AtBeginDocument code.
 LaTeX Font Info:    Font shape `T1/txr/b/n' in size <10> not available
-(Font)              Font shape `T1/txr/bx/n' tried instead on input line 70.
-LaTeX Font Info:    Trying to load font information for OT1+txr on input line 8
-8.
+(Font)              Font shape `T1/txr/bx/n' tried instead on input line 73.
+LaTeX Font Info:    Trying to load font information for OT1+txr on input line 9
+2.
 
 (C:\Users\mazou\AppData\Local\Programs\MiKTeX\tex/latex/txfonts\ot1txr.fd
 File: ot1txr.fd 2000/12/15 v3.1
 )
-LaTeX Font Info:    Trying to load font information for U+txmia on input line 8
-8.
+LaTeX Font Info:    Trying to load font information for U+txmia on input line 9
+2.
 
 (C:\Users\mazou\AppData\Local\Programs\MiKTeX\tex/latex/txfonts\utxmia.fd
 File: utxmia.fd 2000/12/15 v3.1
 )
-LaTeX Font Info:    Trying to load font information for U+msa on input line 88.
+LaTeX Font Info:    Trying to load font information for U+msa on input line 92.
 
 
 (C:\Users\mazou\AppData\Local\Programs\MiKTeX\tex/latex/amsfonts\umsa.fd
 File: umsa.fd 2013/01/14 v3.01 AMS symbols A
 )
-LaTeX Font Info:    Trying to load font information for U+msb on input line 88.
+LaTeX Font Info:    Trying to load font information for U+msb on input line 92.
 
 
 (C:\Users\mazou\AppData\Local\Programs\MiKTeX\tex/latex/amsfonts\umsb.fd
 File: umsb.fd 2013/01/14 v3.01 AMS symbols B
 )
-LaTeX Font Info:    Trying to load font information for U+txsyc on input line 8
-8.
+LaTeX Font Info:    Trying to load font information for U+txsyc on input line 9
+2.
 
 (C:\Users\mazou\AppData\Local\Programs\MiKTeX\tex/latex/txfonts\utxsyc.fd
 File: utxsyc.fd 2000/12/15 v3.1
@@ -904,26 +904,26 @@ File: utxsyc.fd 2000/12/15 v3.1
 
 
 Package hyperref Warning: Token not allowed in a PDF string (Unicode):
-(hyperref)                removing `\<def>-command' on input line 116.
+(hyperref)                removing `\<def>-command' on input line 128.
 
 
 Package hyperref Warning: Token not allowed in a PDF string (Unicode):
-(hyperref)                removing `\cnotenum' on input line 116.
+(hyperref)                removing `\cnotenum' on input line 128.
 
 
 Package hyperref Warning: Token not allowed in a PDF string (Unicode):
-(hyperref)                removing `\<def>-command' on input line 116.
+(hyperref)                removing `\<def>-command' on input line 128.
 
 
 Package hyperref Warning: Token not allowed in a PDF string (Unicode):
-(hyperref)                removing `\@corref' on input line 116.
+(hyperref)                removing `\@corref' on input line 128.
 
 [1
 
 {C:/Users/mazou/AppData/Local/MiKTeX/fonts/map/pdftex/pdftex.map}{C:/Users/mazo
 u/AppData/Local/Programs/MiKTeX/fonts/enc/dvips/base/8r.enc}]
 LaTeX Font Info:    Trying to load font information for T1+cmtt on input line 1
-16.
+28.
 
 (C:\Users\mazou\AppData\Local\Programs\MiKTeX\tex/latex/base\t1cmtt.fd
 File: t1cmtt.fd 2023/04/13 v2.5m Standard LaTeX font definitions
@@ -941,153 +941,114 @@ File: ts1txr.fd 2000/12/15 v3.1
 [3]) (sections/02_related_work.tex
 
 [4]
-Overfull \hbox (3.09016pt too wide) in paragraph at lines 23--27
-\T1/txr/m/n/10 dependent hy-per-pa-ram-e-ter se-lec-tion (tar-get spac-ing, pat
-ch size, batch size, aug-men-ta-tion pipeline)
- []
-
-
-Overfull \hbox (3.35014pt too wide) in paragraph at lines 69--90
-\T1/txr/m/n/10 dynamic-learning U-Nets that en-force tem-po-ral con-sis-tency a
-cross the car-diac cy-cle [[]], contour-
- []
-
-
 
 [5]
 
 [6]) (sections/03_methods.tex
 
-[7] (tables/T0_archs.tex
+[7]
+
+[8] (tables/T0_archs.tex
 Overfull \hbox (43.12485pt too wide) in paragraph at lines 13--28
  [][] 
  []
 
 )
-Overfull \hbox (19.08548pt too wide) in paragraph at lines 79--81
-[]\T1/txr/m/n/10 Augmentation: hor-i-zon-tal flip, $\OMS/txsy/m/n/10 ^^F\OT1/tx
-r/m/n/10 10 []$ \T1/txr/m/n/10 ro-ta-tion, small elas-tic de-for-ma-tion, mild 
-bright-ness/contrast
- []
-
-
-
-[8]
 
 [9]
-Overfull \hbox (3.4124pt too wide) in paragraph at lines 142--146
- []\T1/txr/m/it/10 Efficiency..[] \T1/txr/m/n/10 Train-able pa-ram-e-ters, GFLO
-Ps at $\OT1/txr/m/n/10 256 \OMS/txsy/m/n/10 ^^B \OT1/txr/m/n/10 256$ \T1/txr/m/
-n/10 in-put (mea-sured with \T1/cmtt/m/n/10 fvcore \T1/txr/m/n/10 on CUDA),
- []
 
-) (sections/04_results.tex
+[10]) (sections/04_results.tex
 
-[10] (tables/T1_main_dice.tex
+[11] (tables/T1_main_dice.tex
 LaTeX Font Info:    Font shape `T1/txr/b/n' in size <8> not available
 (Font)              Font shape `T1/txr/bx/n' tried instead on input line 10.
 LaTeX Font Info:    Font shape `T1/txr/b/n' in size <9> not available
 (Font)              Font shape `T1/txr/bx/n' tried instead on input line 29.
 )
 
-[11] (tables/T8_iou.tex) (tables/T2_boundary.tex)
+[12] (tables/T8_iou.tex) (tables/T2_boundary.tex)
 
-[12] (tables/T3_edes.tex
+[13]
 
-[13]) (tables/T4_ef.tex)
-
-[14]
+[14] (tables/T3_edes.tex) (tables/T4_ef.tex)
 
 [15]
 
-[16] (tables/T5_quality.tex) (tables/T6_efficiency.tex)
+[16]
 
-[17]
-<figures/fig_pareto.pdf, id=377, 413.57379pt x 295.14752pt>
+[17] (tables/T5_quality.tex) (tables/T6_efficiency.tex)
+
+[18]
+<figures/fig_pareto.pdf, id=393, 413.57379pt x 295.14752pt>
 File: figures/fig_pareto.pdf Graphic file (type pdf)
 <use figures/fig_pareto.pdf>
-Package pdftex.def Info: figures/fig_pareto.pdf  used on input line 229.
+Package pdftex.def Info: figures/fig_pareto.pdf  used on input line 246.
 (pdftex.def)             Requested size: 353.2793pt x 252.12405pt.
  (tables/T7_wilcoxon.tex)
 
-[18]
+[19]
 
-[19 <./figures/fig_pareto.pdf>]
-<figures/fig_cd_diagram.pdf, id=448, 737.59697pt x 234.40373pt>
+[20]
+<figures/fig_cd_diagram.pdf, id=407, 738.53755pt x 234.40373pt>
 File: figures/fig_cd_diagram.pdf Graphic file (type pdf)
 <use figures/fig_cd_diagram.pdf>
-Package pdftex.def Info: figures/fig_cd_diagram.pdf  used on input line 295.
-(pdftex.def)             Requested size: 364.79883pt x 115.92825pt.
-<figures/fig_qualitative.png, id=450, 629.4717pt x 1293.633pt>
+Package pdftex.def Info: figures/fig_cd_diagram.pdf  used on input line 313.
+(pdftex.def)             Requested size: 364.79883pt x 115.78162pt.
+<figures/fig_qualitative.png, id=409, 629.4717pt x 1293.633pt>
 File: figures/fig_qualitative.png Graphic file (type png)
 <use figures/fig_qualitative.png>
-Package pdftex.def Info: figures/fig_qualitative.png  used on input line 314.
+Package pdftex.def Info: figures/fig_qualitative.png  used on input line 332.
 (pdftex.def)             Requested size: 246.1173pt x 505.79657pt.
 
 
-LaTeX Warning: Float too large for page by 25.04655pt on input line 323.
+LaTeX Warning: Float too large for page by 39.29655pt on input line 343.
 
 ) (sections/05_discussion.tex
 
-[20]
+[21 <./figures/fig_pareto.pdf>]
 
-[21 <./figures/fig_cd_diagram.pdf>]
+[22]
 
-[22 <./figures/fig_qualitative.png>]
+[23 <./figures/fig_cd_diagram.pdf>]
 
-[23]
-
-[24]
-Overfull \hbox (8.95883pt too wide) in paragraph at lines 137--141
-[]\T1/txr/bx/n/10 Deep skip con-nec-tions \T1/txr/m/n/10 (ev-ery U-Net-shaped a
-r-chi-tec-ture ex-cept DeepLabV3+). DeepLabV3+'s
- []
-
-
+[24 <./figures/fig_qualitative.png>]
 
 [25]
-Overfull \hbox (10.5483pt too wide) in paragraph at lines 184--188
-[]\T1/txr/bx/n/10 Single-dataset. \T1/txr/m/n/10 All eval-u-a-tion is on CA-MUS
-. A cross-dataset trans-fer eval-u-a-tion (\T1/txr/m/it/10 e.g., \T1/txr/m/n/10
- EchoNet-
- []
 
-) (sections/06_conclusion.tex
+[26]
 
-[26])
-Overfull \hbox (9.31015pt too wide) in paragraph at lines 46--128
-[]\T1/txr/m/n/10 We re-lease the com-plete train-ing, eval-u-a-tion, statistica
-l-analysis, and figure-generation pipeline,
- []
+[27]
 
+[28]) (sections/06_conclusion.tex
 
-
-[27] (main.bbl
-
-[28]
-
-[29]
+[29]) (main.bbl
 
 [30]
 
-[31])
+[31]
 
-[32] (main.aux)
+[32]
+
+[33]
+
+[34])
+
+[35] (main.aux)
  ***********
 LaTeX2e <2024-06-01> patch level 2
 L3 programming layer <2024-08-16>
  ***********
 Package rerunfilecheck Info: File `main.out' has not changed.
-(rerunfilecheck)             Checksum: 1F39DF1850751CD7E4B3FC96DDF04A24;5725.
+(rerunfilecheck)             Checksum: ECD54B87D480263ABB4F6E1E82681690;5682.
  ) 
 Here is how much of TeX's memory you used:
- 15180 strings out of 473899
- 237755 string characters out of 5726500
- 1944960 words of memory out of 5000000
- 37598 multiletter control sequences out of 15000+600000
+ 15199 strings out of 473899
+ 238016 string characters out of 5726500
+ 1945960 words of memory out of 5000000
+ 37606 multiletter control sequences out of 15000+600000
  624197 words of font info for 148 fonts, out of 8000000 for 9000
  1141 hyphenation exceptions out of 8191
- 75i,12n,79p,902b,634s stack positions out of 10000i,1000n,20000p,200000b,200000s
+ 75i,12n,79p,902b,648s stack positions out of 10000i,1000n,20000p,200000b,200000s
  <C:\Users\mazou\AppData\Local\MiKTeX\fonts/pk/ljfour/jknappen/ec/dpi600\ectt
 1000.pk> <C:\Users\mazou\AppData\Local\MiKTeX\fonts/pk/ljfour/jknappen/ec/dpi60
 0\ectt0800.pk><C:/Users/mazou/AppData/Local/Programs/MiKTeX/fonts/type1/public/
@@ -1101,9 +1062,9 @@ nts/type1/public/txfonts/txex.pfb><C:/Users/mazou/AppData/Local/Programs/MiKTeX
 TeX/fonts/type1/urw/times/utmb8a.pfb><C:/Users/mazou/AppData/Local/Programs/MiK
 TeX/fonts/type1/urw/times/utmr8a.pfb><C:/Users/mazou/AppData/Local/Programs/MiK
 TeX/fonts/type1/urw/times/utmri8a.pfb>
-Output written on main.pdf (32 pages, 4169500 bytes).
+Output written on main.pdf (35 pages, 4190489 bytes).
 PDF statistics:
- 765 PDF objects out of 1000 (max. 8388607)
- 159 named destinations out of 1000 (max. 500000)
+ 798 PDF objects out of 1000 (max. 8388607)
+ 170 named destinations out of 1000 (max. 500000)
  256 words of extra memory for PDF output out of 10000 (max. 10000000)
 

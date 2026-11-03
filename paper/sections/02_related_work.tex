@@ -57,8 +57,11 @@ test annotations held out by the challenge organisers. Image quality is
 graded into \emph{Good}, \emph{Medium}, and \emph{Poor} categories by
 the same experts.
 
-The original CAMUS paper reported nnU-Net achieving
-HD $\approx 4.3$~mm on LV-endo and $\sim$$9\%$ EF MAE.
+The original CAMUS paper's best network, a U-Net, reached a Hausdorff
+distance of $5.3$--$5.5$~mm on LV-endo and $5.3\%$ EF MAE ($r = 0.823$) on
+patients of good and medium image quality \citep{leclerc2019}. The challenge
+leaderboard now lists an nnU-Net entry \citep{ling2023, camusleaderboard} at
+$4.2$--$4.3$~mm and $4.7\%$ ($r = 0.857$), with the best EF entries at $4.0\%$.
 Subsequent work \citep{painchaud2022, smistad2021}
 has reported incremental improvements using deeper architectures, custom
 losses, and view-aware training. Several papers have additionally

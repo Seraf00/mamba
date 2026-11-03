@@ -1,4 +1,4 @@
-\begin{thebibliography}{1}
+\begin{thebibliography}{10}
 \expandafter\ifx\csname url\endcsname\relax
   \def\url#1{\texttt{#1}}\fi
 \expandafter\ifx\csname urlprefix\endcsname\relax\def\urlprefix{URL }\fi
@@ -38,5 +38,15 @@ D.~Bolya, C.~Zhou, F.~Xiao, Y.~J. Lee, Yolact: Real-time instance segmentation,
 \bibitem{redmon2016yolo}
 J.~Redmon, S.~Divvala, R.~Girshick, A.~Farhadi, You only look once: Unified,
   real-time object detection, in: Proc. CVPR, 2016, pp. 779--788.
+
+\bibitem{mazouni2026benchmark}
+F.~S. Mazouni, M.~Y. Haouam, M.~Amroune, I.~Bendib, Benchmarking nine deep
+  learning architectures for {2D} echocardiographic segmentation: From {CNNs}
+  to transformers, manuscript under review (2026).
+
+\bibitem{camusleaderboard}
+{CAMUS Challenge}, {CAMUS} leaderboard (test results),
+  \url{https://www.creatis.insa-lyon.fr/Challenge/camus/results.html}, last
+  updated January 2023 (2023).
 
 \end{thebibliography}

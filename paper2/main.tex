@@ -51,9 +51,9 @@ single polygon, which has no hole. We encode the epicardium as a \emph{filled}
 contour and recover the myocardium by subtraction, and quantify what that
 representation can express: a perfect model under it reaches $0.997$ Dice at
 $0.308$\,mm HD95, exactly one pixel. On the official CAMUS split this yields
-$3.809$\,mm HD95 at $2.7$\,M parameters -- the best in the benchmark, ahead of
-the strongest baseline by twice the seed noise -- with mean Dice $0.9113$,
-statistically indistinguishable from the four leading baselines, and
+$3.809$\,mm HD95 at $2.7$\,M parameters -- the best in the benchmark, every
+detector seed below all 19 baseline training runs -- with mean Dice $0.9113$,
+statistically indistinguishable from the six leading baselines, and
 encoder--decoders scale $4$--$8\times$ with pixel count. The negative result is
 the more useful one: having first measured run-to-run variance ($0.134$\,mm
 across seeds, which a paired test over 200 frames calls significant), we find

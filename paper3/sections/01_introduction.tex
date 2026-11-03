@@ -72,10 +72,13 @@ near-invariant to resolution where encoder--decoders scale with pixel count.
 \textbf{A fault in the reference EF implementation.} The official CAMUS
 ejection-fraction code selects a contour by position rather than by area. This
 is invisible on ground truth, which is single-component, but model predictions
-carry occasional spurious blobs: on one baseline, $6\%$ of frames, which was
-sufficient to drive EF correlation from $r{=}0.825$ to $r{=}0.080$
-(Sec.~\ref{sec:ef}). Any EF computed from predictions with the reference code at
-native resolution is unreliable without a connected-component filter.
+can carry spurious blobs. On the worst-affected baseline this raises EF error
+from $12.22\%$ to $61.62\%$ and removes the correlation, from $r{=}0.573$ to
+$r{=}{-}0.024$ (Sec.~\ref{sec:ef}), while seven of the nine baselines escape it
+entirely, so the code can appear to work. EF computed from predictions with the
+reference code is unreliable without a connected-component filter. The code also
+assumes an array orientation that a common NIfTI reader does not return, and it
+fails silently without it, an error we made ourselves.
 
 Our aim is not a leaderboard position. It is to establish, with the variance
 measured rather than assumed, which of the choices practitioners routinely tune

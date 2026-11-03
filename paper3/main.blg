@@ -5,44 +5,44 @@ Reallocating 'name_of_file' (item size: 1) to 15 items.
 The style file: elsarticle-num.bst
 Reallocating 'name_of_file' (item size: 1) to 11 items.
 Database file #1: references.bib
-You've used 8 entries,
+You've used 10 entries,
             2952 wiz_defined-function locations,
-            715 strings with 6442 characters,
-and the built_in function-call counts, 3336 in all, are:
-= -- 314
-> -- 104
+            726 strings with 6854 characters,
+and the built_in function-call counts, 3775 in all, are:
+= -- 359
+> -- 121
 < -- 5
-+ -- 40
-- -- 32
-* -- 198
-:= -- 429
-add.period$ -- 8
-call.type$ -- 8
-change.case$ -- 8
++ -- 47
+- -- 37
+* -- 216
+:= -- 495
+add.period$ -- 10
+call.type$ -- 10
+change.case$ -- 12
 chr.to.int$ -- 0
-cite$ -- 8
-duplicate$ -- 128
-empty$ -- 376
-format.name$ -- 40
-if$ -- 876
+cite$ -- 10
+duplicate$ -- 142
+empty$ -- 424
+format.name$ -- 46
+if$ -- 995
 int.to.chr$ -- 0
-int.to.str$ -- 8
+int.to.str$ -- 10
 missing$ -- 8
-newline$ -- 32
-num.names$ -- 8
-pop$ -- 64
+newline$ -- 38
+num.names$ -- 10
+pop$ -- 76
 preamble$ -- 1
 purify$ -- 0
 quote$ -- 0
-skip$ -- 240
+skip$ -- 274
 stack$ -- 0
-substring$ -- 232
-swap$ -- 52
+substring$ -- 236
+swap$ -- 54
 text.length$ -- 5
 text.prefix$ -- 0
 top$ -- 0
 type$ -- 0
 warning$ -- 0
-while$ -- 27
-width$ -- 9
-write$ -- 76
+while$ -- 29
+width$ -- 12
+write$ -- 93

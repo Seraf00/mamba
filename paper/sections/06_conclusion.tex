@@ -2,7 +2,7 @@
 \section{Conclusion}
 \label{sec:conclusion}
 
-We have presented the first unified benchmark of deep segmentation
+We have presented a unified benchmark of deep segmentation
 architectures on the CAMUS 2D echocardiographic dataset under a single
 shared training and evaluation protocol. Across nine representative
 architectures spanning pure CNN, hybrid CNN--Transformer, and pure
@@ -12,28 +12,30 @@ ED- and ES-stratified accuracy, image-quality-stratified robustness,
 parameter / FLOPs / latency efficiency, and Bonferroni-corrected
 pairwise statistical significance.
 
-The hybrid TransUNet leads on bulk Dice ($0.9121$) and HD95
-($4.08$~mm). UNet-V1 leads on EF accuracy (MAE $6.62\%$),
-narrowly ahead of TransUNet at $7.36\%$, which in turn holds the
-highest EF correlation; nnU-Net is mid-table on EF at $8.32\%$ while
-remaining $6.5\times$ more parameter-efficient than the best-Dice model.
-The top four architectures (TransUNet, nnU-Net, UNet-ResNet, UNet-V1)
-form a statistically equivalent top-tier band. The pure-Transformer
-Swin-UNet is mid-tier on bulk Dice but degraded on EF, suggesting that
-its contours are subtly biased in a manner that compounds through
-Simpson's biplane integration.
+nnU-Net leads on mean Dice ($0.9164$) and HD95 ($3.95$~mm) at $15.6$~M
+parameters. Its Dice lead is the robust one: it is significant at the
+patient level against every architecture but DeepLabV3+, and it survives
+retraining with two further seeds. Its HD95 lead does not survive retraining.
+Behind it, DeepLabV3+, UNet-V2, UNet-V1, TransUNet, and UNet-ResNet form a
+statistically equivalent band whose internal order is smaller than seed
+variation. EF does not rank these six: DeepLabV3+ is lowest at $4.44\%$ and
+nnU-Net scores $4.80\%$, within the variation between seeds. The
+pure-Transformer Swin-UNet is last on Dice and far last on EF, with a
+one-directional bias that suggests systematically displaced contours,
+though it was trained with a single seed.
 
-Boundary accuracy under the unified protocol ($4.08$--$4.62$~mm HD95
-across the top four architectures) reproduces the originally reported CAMUS
-nnU-Net baseline of $4.3$~mm rather than improving on it, and EF behaves the
-same way once computed at native resolution: $8.32\%$ for the reproduced
-nnU-Net against the $\sim$$9\%$ originally reported. We read this as a useful
-calibration point for cross-paper comparison, and a deflationary one: on
-CAMUS, a decade of protocol modernisation is visible in neither the contour
-nor the derived clinical quantity. The contour appears to be approaching the
-ceiling set by annotation variability, and EF is bounded at $5.44\%$ by the
-biplane estimator applied to perfect masks --- a floor the best architecture
-misses by $1.2$ points and the worst by $5.2$.
+Boundary accuracy under the unified protocol ($3.95$--$4.41$~mm HD95 across
+the seven leading architectures) sits at the intra-observer level and a few
+tenths of a millimetre behind the best published CAMUS entry when measured as the
+same statistic. EF agrees too: $4.80\%$ for the reproduced nnU-Net against $4.7\%$
+for the leaderboard's, and $4.44$--$5.20\%$ across the six leaders, against an
+intra-observer $4.7\%$. Changes of training protocol alone moved DeepLabV3+ from
+$8.60\%$ to that range. The contour appears to be approaching the ceiling set by
+annotation variability, and EF follows it: the official estimator applied to
+ground-truth masks reproduces the recorded EF at $0.84\%$, so nearly all the
+remaining error is segmentation error. That check also exposes a fault that
+transposed arrays introduce silently, turning $0.84\%$ into a plausible $5.44\%$
+that we had first read as a limit of the estimator.
 
 Three directions remain open. (i) Cross-dataset transfer to
 EchoNet-Dynamic and ACDC would test whether the architectural ranking
@@ -44,6 +46,7 @@ the subject of a separate, dedicated companion study
 (a companion study).
 
 We release the complete training, evaluation, statistical-analysis, and
-figure-generation pipeline, together with the nine model checkpoints
-and per-patient JSON / CSV outputs that produced this paper, to lower
+figure-generation pipeline, together with the model checkpoints (nine
+canonical plus the seed replicates) and per-patient JSON / CSV outputs
+that produced this paper, to lower
 the barrier to reproducing and extending these results.

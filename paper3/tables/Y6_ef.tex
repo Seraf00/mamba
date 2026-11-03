@@ -1,24 +1,24 @@
 \begin{table}[t]
 \centering
-\caption{Ejection fraction against the clinically recorded value, computed with the official CAMUS biplane Simpson implementation at native resolution with a largest-component filter (Sec.~\ref{sec:ef}). The oracle row applies the identical pipeline to the ground-truth masks and bounds what any segmentation can achieve.}
+\caption{Ejection fraction against the value recorded in the dataset, computed with the official CAMUS biplane Simpson implementation at native resolution with a largest-component filter (Sec.~\ref{sec:ef}). The oracle row applies the identical pipeline to the ground-truth masks, which checks the pipeline itself. Every row is computed with TF32 disabled. The detector row is the mean over three seeds, one of which scores 48 of the 50 patients because for two patients it detects no LV in at least one frame; the baselines are single runs.}
 \label{tab:ef}
 \small
 \begin{tabular}{lrrrr}
 \toprule
 Model & MAE (\%) & bias (\%) & $r$ & EDV (ml) \\
 \midrule
-UNet-V1 & 6.62 & -0.42 & 0.825 & 105.4 \\
-TransUNet & 7.36 & -1.20 & 0.826 & 105.9 \\
-UNet-ResNet & 7.42 & -0.98 & 0.807 & 107.1 \\
-UNet-V2 & 7.56 & 0.80 & 0.781 & 107.9 \\
-nnU-Net & 8.32 & 0.76 & 0.783 & 106.5 \\
-\textbf{YOLO26n-seg} & 9.24 & -4.08 & 0.756 & 105.3 \\
-DenseCtx-UNet & 9.38 & -7.22 & 0.763 & 100.6 \\
-Swin-UNet & 9.44 & -1.96 & 0.640 & 101.4 \\
-DeepLabV3+ & 9.58 & -7.14 & 0.706 & 90.4 \\
-FPN-UNet & 10.60 & -8.52 & 0.704 & 96.1 \\
+DeepLabV3+ & 4.44 & -2.12 & 0.887 & 95.3 \\
+UNet-V1 & 4.70 & -0.94 & 0.868 & 95.9 \\
+\textbf{YOLO26n-seg} (mean of 3 seeds) & 4.79 & -2.35 & 0.880 & 98.6 \\
+nnU-Net & 4.80 & -1.60 & 0.867 & 96.4 \\
+TransUNet & 4.84 & -1.28 & 0.875 & 95.8 \\
+UNet-ResNet & 5.04 & -2.00 & 0.873 & 96.1 \\
+UNet-V2 & 5.20 & -0.60 & 0.840 & 97.2 \\
+DenseCtx-UNet & 6.16 & -4.96 & 0.883 & 92.4 \\
+FPN-UNet & 6.30 & -3.50 & 0.861 & 98.4 \\
+Swin-UNet & 12.22 & -10.02 & 0.573 & 89.2 \\
 \midrule
-\textit{oracle (ground-truth masks)} & 5.44 & 3.12 & 0.863 & 108.0 \\
+\textit{oracle (ground-truth masks)} & 0.84 & 0.68 & 0.941 & 96.4 \\
 \bottomrule
 \end{tabular}
 \end{table}

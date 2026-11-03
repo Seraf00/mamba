@@ -77,25 +77,50 @@ All nine architectures share a single training protocol:
       $224\times 224$ for Swin-UNet, which requires input divisible by
       $\text{window\_size}\times 2^{n_\text{stages}} = 7\times 32 = 224$.
 \item Augmentation: horizontal flip, $\pm 10\deg$ rotation, small elastic
-      deformation, mild brightness/contrast jitter.
-\item Up to 100 epochs, automatic mixed precision (AMP, FP16), gradient
-      clipping at $\|\nabla\|_2 \le 1$ for pretrained-encoder models
-      (Swin-UNet, TransUNet) to prevent the early-epoch divergence we
-      otherwise observed.
-\item Early stopping with patience $20$ on validation mean Dice.
-\item Training hardware: Google Colab Pro NVIDIA L4 (24~GB) and A100
-      (40~GB) instances. The final test-set evaluation reported in
-      Section~ef{sec:results} was run in a single pass on one NVIDIA
-      RTX 4060 Laptop GPU, so that every metric in every table comes from
-      the same inference run.
+      deformation, and mild brightness and contrast jitter.
+\item Exactly $100$ epochs for every architecture, with no early stopping;
+      the checkpoint with the best validation mean Dice is the one
+      evaluated.
+\item Automatic mixed precision (AMP) in FP16, with gradient clipping at
+      $\|\nabla\|_2 \le 1$ for the pretrained-encoder models (Swin-UNet,
+      TransUNet) to prevent the early-epoch divergence we otherwise
+      observed. FPN-UNet is the one exception: its FP16 run overflowed to
+      non-finite losses, so it was retrained in bfloat16, which has FP32's
+      exponent range but a shorter mantissa. In three paired runs in our
+      companion study, bfloat16 cost $0.012$--$0.021$ validation Dice
+      against FP16 for the same configuration, so FPN-UNet's row may
+      understate it slightly.
+\item TF32 disabled and cuDNN in deterministic mode, for training and
+      evaluation alike (Section~\ref{sec:results-clinical} measures the effect).
+\item Hardware: all training and the test-set segmentation metrics ran on a
+      single NVIDIA RTX PRO 6000 Blackwell GPU with PyTorch $2.11.0$, so that
+      no comparison crosses GPUs or software stacks. The quality-stratified
+      Dice of Table~\ref{tab:quality} and all EF values were computed from the
+      same checkpoints on an NVIDIA RTX 4060 Laptop GPU; the Dice agrees with
+      the Blackwell run to within $10^{-4}$ for every architecture, and the two
+      machines gave identical EF for all nine when we compared them. Only the
+      efficiency profile of Table~\ref{tab:efficiency} was measured on other
+      hardware, an NVIDIA L4.
 \end{itemize}
 
 All nine architectures were trained with a \emph{uniform} batch size of
-$32$ --- the largest value that fits every model within the training-GPU
-memory budget --- rather than a per-architecture batch size, so that the
-optimisation regime is held as constant as possible across the comparison.
-We did \emph{not} perform per-architecture hyperparameter search: the goal
-is explicit cross-architecture comparison under one shared protocol.
+$8$, rather than a per-architecture batch size, so that the optimisation
+regime is held as constant as possible across the comparison. We did
+\emph{not} perform per-architecture hyperparameter search: the goal is
+explicit cross-architecture comparison under one shared protocol.
+
+This protocol replaces the one used in a preliminary round of this
+benchmark, which trained at batch size $32$ with early stopping. That
+early stopping truncated three of the nine runs before the cosine
+schedule had annealed, and the truncation, not the architecture, decided
+the bottom of the preliminary leaderboard: DeepLabV3+ was seventh of nine
+there and is second here. Every number in this paper comes from the retrained models.
+
+\paragraph{Seeds.} Every architecture is trained with seed $42$. To
+measure run-to-run variance, five architectures (nnU-Net, DeepLabV3+,
+TransUNet, UNet-ResNet, UNet-V1) were additionally trained with seeds $1$
+and $2$ under the identical protocol. Tables report the seed-$42$ models;
+the seed spread is reported in Section~\ref{sec:results-significance}.
 
 \subsection{Evaluation metrics}
 \label{sec:methods-metrics}
@@ -116,8 +141,10 @@ cross-paper comparison.
 
 \paragraph{Clinical.}
 Biplane Simpson's ejection fraction (EF) computed from the LV-endo
-masks at ED and ES across paired 2CH and 4CH views. We report
-EF MAE (\%), Pearson correlation $r$ with the ground-truth EF, and
+masks at ED and ES across paired 2CH and 4CH views, using the official
+CAMUS implementation with masks in image orientation (rows along depth;
+Section~\ref{sec:results-clinical} shows why this must be stated). We report
+EF MAE (\%), Pearson correlation $r$ with the EF recorded in the dataset, and
 Bland--Altman bias and 95\% limits of agreement \citep{bland1986}.
 
 \paragraph{Phase-stratified.}
@@ -127,13 +154,12 @@ endocardial boundaries.
 
 \paragraph{Quality-stratified robustness.}
 Each CAMUS patient carries an expert-assigned image-quality grade
-(Good / Medium / Poor). A quality-stratified robustness breakdown is
-deferred to the extended version of this work.
+(Good / Medium / Poor). We report mean Dice separately for each grade.
 
 \paragraph{Statistical significance.}
-For every pair of models we run a Wilcoxon signed-rank test on per-sample
-mean Dice across the test set, with Bonferroni correction across the
-$\binom{9}{2} = 36$ pairs. We additionally produce a critical-difference
+For every pair of models we run a Wilcoxon signed-rank test on mean Dice
+over the $50$ test patients (each patient's four frames averaged first),
+with Bonferroni correction across the $\binom{9}{2} = 36$ pairs. We additionally produce a critical-difference
 diagram \citep{demsar2006} illustrating the band of statistically
 equivalent top models.
 

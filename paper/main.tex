@@ -3,8 +3,10 @@
 %
 % Target: Medical Image Analysis, single-column, ~10–15 pages, Harvard
 %         author-year citations.
-% Status: data-complete. Only remaining author task is the funding line
-%         in the Acknowledgements.
+% Status: revised 2026-10-31 against the retrained models in
+%         results_revision/ (batch 8, 100 epochs, no early stopping, one
+%         GPU). Tables and figures regenerate with fill_tables.py and
+%         make_figures.py; do not hand-edit numbers.
 %==============================================================================
 
 \documentclass[review,1p,times]{elsarticle}
@@ -23,6 +25,7 @@
 \usepackage{enumitem}
 \usepackage{subcaption}
 % Note: elsarticle already loads natbib; do not load it again.
+\setlength{\emergencystretch}{2em}  % lets TeX break lines with long bold names
 
 % Draft-review annotation commands (only \TODO remains in use, for the
 % single outstanding funding line in the Acknowledgements)
@@ -45,7 +48,7 @@
 
 \begin{frontmatter}
 
-\title{A Comprehensive Benchmark of Deep Learning Architectures for
+\title{Benchmarking Nine Deep Learning Architectures for
        2D Echocardiographic Segmentation:\\
        From CNNs to Transformers}
 
@@ -77,32 +80,41 @@ Transformer networks all report strong results on this task, yet direct
 comparison between them is confounded by inconsistent training protocols
 and evaluation pipelines.
 %
-We benchmark nine representative architectures spanning three paradigms
-under one training protocol, one data split, and one evaluation pipeline
-on the CAMUS dataset, reporting per-class Dice and IoU, boundary distances
-in millimetres, biplane Simpson's ejection fraction (EF) error,
-phase-stratified and image-quality-stratified results, efficiency, and
-Bonferroni-corrected Wilcoxon tests.
+We benchmark nine architectures (seven CNNs, one hybrid, one pure
+Transformer) under one training protocol, one data split, one GPU, and one
+evaluation pipeline on the CAMUS dataset, reporting per-class Dice and IoU,
+boundary distances in millimetres, biplane Simpson's ejection fraction (EF)
+error, phase- and image-quality-stratified results, efficiency, and
+patient-level Bonferroni-corrected Wilcoxon tests, and we retrain five
+architectures with two further seeds to measure run-to-run variance.
 %
-Two findings stand out. First, boundary accuracy has saturated: the best
-architecture reaches HD95 $= 4.08$~mm against a published CAMUS baseline
-of $\approx 4.3$~mm, and the three best architectures lie within $0.2$~mm of
-one another, well inside training variance. Clinical agreement is bounded by the
-measurement rather than by the network: applying the official CAMUS biplane
-pipeline to the ground-truth masks gives EF MAE $= 5.44\%$, and the best
-architecture reaches $6.62\%$. Segmentation therefore contributes about
-$1.2$ points of EF error on top of a $5.4$-point floor that no model can
-cross, and the spread across all nine architectures is $4.0$ points. Neither
-axis leaves much headroom for architectural change.
+Three findings stand out. First, one architecture leads on overlap and
+boundary: nnU-Net has the best Dice ($0.9164$) and HD95 ($3.95$~mm) at
+$15.6$~M parameters. Only its Dice lead is robust: it is significant
+against all but one architecture and survives retraining. Five
+architectures behind nnU-Net are statistically indistinguishable, and EF
+does not rank the six: their EF error spans $4.44$--$5.20\%$, less than
+the $1.04$ points one architecture moves between seeds.
 %
-Second, we identify a reporting error that makes cross-paper boundary
+Second, EF error on CAMUS is segmentation error, and a pipeline can hide
+that. In image orientation, the official biplane implementation applied to the
+ground-truth masks reproduces the recorded EF (MAE $0.84\%$, exact for $41$
+of $50$ patients), and the leading models reach the intra-observer level of
+$4.7\%$. On transposed arrays, which is how a common NIfTI reader returns
+them, the same code still gives plausible volumes and $r = 0.863$, but at
+MAE $5.44\%$, which we first misread as a limit of the estimator.
+Protocol mattered too: relative to a preliminary round of this benchmark,
+training every model to the full schedule moved DeepLabV3+ from seventh to
+second on Dice and its EF error from $8.60\%$ to $4.44\%$.
+%
+Third, we identify a reporting error that makes cross-paper boundary
 comparison unreliable. Computing Hausdorff distances on the network's
 resized grid while applying the native image spacing under-reports every
 distance by the resampling factor --- on CAMUS, $\approx 2.2\times$. Under
-that convention our own models score below $2$~mm, which would appear to
-halve the published baseline; scored at native resolution the same
-predictions merely match it. Any sub-$2$~mm HD95 reported on CAMUS
-warrants checking against this failure mode.
+that convention models appear to halve the best published LV Hausdorff
+distance of $\approx 4.3$~mm; scored at native resolution the same
+predictions sit a few tenths of a millimetre above it. Any sub-$2$~mm HD95
+reported on CAMUS warrants checking against this failure mode.
 %
 Code, checkpoints, and per-patient predictions are publicly released.
 %
@@ -138,9 +150,9 @@ intermediate JSON / CSV outputs supporting this paper are released at
 
 \section*{Acknowledgements}
 The authors thank the CAMUS challenge organisers (CREATIS, INSA Lyon) for
-making the dataset publicly available. Model training was performed on
-Google Colab Pro (NVIDIA L4 and A100 GPUs); the final test-set evaluation
-reported here was run on a single NVIDIA RTX 4060 Laptop GPU.
+making the dataset publicly available. Model training and the test-set
+evaluation were performed on Google Colab (one NVIDIA RTX PRO 6000
+Blackwell GPU); the efficiency profile was measured on an NVIDIA L4.
 This research did not receive any specific grant from funding agencies in
 the public, commercial, or not-for-profit sectors.
 

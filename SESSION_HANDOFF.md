@@ -5,121 +5,99 @@ A new chat session starts with no memory of the previous one except the files in
 `~/.claude/projects/D--Papers-Paper1/memory/`, this repository, and any artifact
 you are pointed at. This file is the bridge.
 
-Last updated 2026-09-26 (Drive audited; R3b, R4b and R5 found finished).
-Code on GitHub: `370e341` plus an uncommitted R5b cell.
+Last updated 2026-11-03 (all of R1-R6 trained, evaluated and downloaded; EF
+orientation fixed; Papers A, B, C rewritten). Code on GitHub: `30f5a9c`; **everything
+since is uncommitted** -- the papers' text, tables and figures, plus `fill_tables.py`,
+`make_figures.py`, `colab_session.py` and two new scripts
+(`final_check.py`, `finish_eval_local.py`). Commit only when the author says so.
 
 ## Where the work stands
 
 Four manuscripts are being revised against two referee reports plus a
-pre-submission audit. Training is being re-run from scratch on one pinned GPU,
-because the original runs had three defects: early stopping truncated 20 of 48
-runs, batch size was confounded with architecture (128 for base, 16 for SSM),
-and EF was computed on the wrong grid.
+pre-submission audit. Training was re-run from scratch on one pinned GPU
+(Colab G4, RTX PRO 6000 Blackwell, torch 2.11.0+cu128), because the original
+runs had three defects: early stopping truncated 20 of 48 runs, batch size was
+confounded with architecture, and EF was computed on the wrong grid.
 
 | group | what | state |
 |---|---|---|
-| R1 | 9 baselines, canonical | **done**, downloaded to `results_revision/r1_canonical` |
-| R2 | seeds 1 and 2 for 4 models | **done**, `results_revision/r2_seed{1,2}` |
-| R3 | 6 widened parameter-matched controls | 4 float16 controls **done**; group files stale, see below |
-| R3b | DenseContext + FPN in bf16 | **done** (17.8 h) |
-| R4 | 29 SSM runs at batch 8 | **20 of 29**; 6 Mamba-2 fail as published (final), 3 recovered by R4b |
-| R4b | 3 diverged SSM arms in bf16 + 3 controls | **done** (6.0 h) |
-| R5 | 68 position-ablation arms | **65 of 68** (33.4 h); 3 diverged in fp16 |
-| R5b | those 3 arms in bf16 | cell added, not run, ~1.2 h |
-| evaluation | test Dice/HD95, EF, figures | **not run for any group** |
-| tables | regenerate all four papers | blocked, see "Open work" |
+| R1-R6 | all training | **done**, downloaded 2026-10-31, `verify_downloaded_results.py` passes (145 checkpoints) |
+| eval step 1 | test Dice/HD95 (`evaluation_results.json`) | **done** on Colab, every group |
+| eval step 2 | native-grid EF (`baseline_ef_native.json`) | **redone** in image orientation on the RTX 4060 under WSL, every group, 2026-11-03 |
+| eval step 3 | per-patient EF + quality Dice (`session_out/<group>`) | **done** for all ten groups (conv on Windows, SSM under WSL); `final_check.py` ALL CLEAR 2026-11-01 |
+| Paper A | tables, figures, prose | **done**, compiles (35 pp), strict prose lint clean; uncommitted |
+| Papers B, C | tables and prose | **done** against `results_revision`, 2026-11-03: B is 4 pages + references page, C is 25 pp; uncommitted |
+| Paper D | tables and prose | not started on the new results |
 
-**Training is finished apart from R5b.** Evaluation has never run, so every
-number below is validation Dice.
+Paper A headline (test set): nnU-Net leads on Dice 0.9164 and HD95 3.95 mm; five
+architectures sit within 0.0018 Dice behind it. EF does not rank those six (4.44-5.20 %,
+DeepLabV3+ lowest, nnU-Net 4.80), and the ground-truth oracle is 0.84 %, so EF error is
+segmentation error. Only nnU-Net's Dice lead survives the patient-level Wilcoxon test
+and the seed replicates.
 
-Everything runs from `notebooks/colab_revision.ipynb` on a Colab **G4
-(RTX PRO 6000 Blackwell)**. All of R1-R5 must stay on that one card and on
-torch 2.11.0+cu128: mixing GPUs or stacks is the same class of confound the
-revision exists to remove.
+## EF orientation fix (found and finished 2026-11-03, uncommitted)
 
-## Results so far (validation Dice; test Dice needs the Evaluation cells)
+nibabel returns (x, y) arrays; the official Simpson code expects rows = y, so its
+AV-plane search took the long lateral wall as the mitral plane. Masks now go in
+transposed, with the spacing reversed, in `CAMUSEFCalculator.compute_ef`. On
+ground-truth masks: val MAE 5.66 -> 0.22 (r 0.999), train 0.31 (r 0.992), test 5.44
+-> 0.84 (0.22 without patient0217). Dice and HD95 are not affected. It agrees with the
+CAMUS leaderboard's nnU-Net entry (EF 4.7, r .857; ours 4.80, .867).
 
-R1: DeepLabV3+ 0.9070, UNet-ResNet 0.9052, nnU-Net 0.9039, UNet-V2 0.9038,
-TransUNet 0.9021, UNet-V1 0.9000, DenseContext 0.8560, FPN 0.8275, Swin 0.8139.
-
-DeepLabV3+ went from last (0.8387, stopped at epoch 37) to first. Any prose
-explaining its weakness as architectural must be rewritten.
-
-R4 (19 of 29 arms, 19.2 h): best is mamba_deeplab_vmamba 0.9097, above every
-baseline. But the gain tracks the parameter multiplier, not the SSM: where the
-SSM block adds <=10% parameters the deltas are +0.0027 (deeplab), +0.0014
-(unet_resnet) and **-0.0012** (nnunet), at or below the seed floor; the large
-gains (fpn +0.0806, dense_context +0.0380) are all arms 2.5-5.4x their base.
-**So R3b's fpn_wide and dense_context_unet_wide now decide the headline claim.**
-The published Mamba-2 {4 train, 6 fail} partition replicated exactly. Four arms
-newly diverged in fp16 (swin+mamba, swin+vmamba, transunet+vmamba,
-pure_mamba+mamba) and need R4b. No seed estimate exists for DeepLabV3+ or its
-SSM arm, so "SSM beats the best baseline" (a 0.0027 gap) is unsupported today.
-
-**bfloat16 costs about 0.018 Dice.** R4b's three float16/bf16 pairs of the same
-arm: TransUNet+Mamba -0.0199, TransUNet+VMamba -0.0209, Pure-Mamba+VMamba
--0.0124. Ten times the seed floor. Every bf16 row (R3b's two controls, R4b's
-three recoveries, R5b's three arms) needs a precision column and a caveat.
-
-**R3b splits the SSM claim.** fpn_wide 0.8940 bf16 at 169.1 M (~0.912 corrected)
-against mamba_fpn 0.9081 -- capacity explains FPN's whole +0.0806 gain.
-dense_context_unet_wide 0.8131 bf16 at 5.3 M (~0.831 corrected) against the base
-0.8560 and the Mamba arm 0.8940 -- widening *hurts*, so capacity explains none
-of DenseContext's +0.0380. The honest claim is architecture-specific.
-
-**swin_unet_wide 0.7729** against base Swin 0.8139: widening by depth hurts. A
-finding, not a control.
-
-**fp16 divergence is not deterministic.** mamba_transunet_vmamba diverged at
-epoch 28 once and finished at 0.9052 on a later attempt; the other divergence
-epochs also moved. A single NaN run does not prove a configuration cannot train.
-
-R2 seed floor (range over seeds 42/1/2): TransUNet 0.0004, nnU-Net 0.0011,
-UNet-ResNet 0.0013, UNet-V1 0.0018. The top six span 0.0070, so the ranking is
-mostly real. **Swin is the exception**: an earlier batch-8 100-epoch run scored
-0.8445 against 0.8139 now, 20-30x the others' seed spread, and Swin was not in
-R2. If any claim leans on Swin's rank, it needs seeds.
+- Guards: `scripts/test_ef_orientation.py` (run it; MAE must stay under 0.5), and the
+  `_ef_orientation` marker, without which `fill_tables.py` and `make_journal_tables.py`
+  refuse an EF file.
+- `eval_baseline_ef.py --workers N` needs fork, so WSL only.
+- All 145 models, the oracle, the three YOLO seeds, the filter results and the TF32
+  ablation are regenerated. TF32 turned out to matter little (at most 0.36 MAE, 4 EF
+  points on a patient); the old 0.88 and 14 points were the sideways search.
+- Papers A, B and C are rewritten and compile. Also corrected: Paper A credited the
+  2019 paper with "nnU-Net, 4.3 mm, ~9%". The 4.3 mm is the leaderboard's Ling entry
+  (full Hausdorff), the ~9% has no source, and the leaderboard and Ling et al. are now
+  cited. Evidence, old artefacts and old tables: `results_revision/_ef_orientation_check/`.
+- `final_check.py` flags only `mamba_swin_unet_vmamba` (EF 15.82 at Dice 0.852). Swin
+  arms sit at 13.5-44 and baseline Swin at 12.22, so it looks real; state it in Paper D.
+- Paper D's prose and tables still carry sideways EF until they are regenerated.
 
 ## Do this next
 
-0. **Delete `results_revision/r3_param_matched/dense_context_unet_wide/` from
-   Drive** and empty the Trash. It holds a `best_model.pth` and a 133-byte
-   `training_log.csv` from a stopped float16 run and no `results.json`;
-   `evaluate_all_models` scans for checkpoints, so left there it would evaluate
-   a one-epoch model as a control. The real number is in R3b.
-1. **Run the R3 cell exactly as the notebook builds it** (~5-10 min). All four
-   controls resume-skip; the point is the side effect. The group's
-   `all_results.json` currently holds 2 of the 4 rows, because a session started
-   2026-09-26T07:24 with all six controls at float16 -- not the four the cell
-   names -- overwrote it and then began retraining dense_context_unet_wide in
-   float16 before being stopped. Without this re-walk `fill_tables.py` silently
-   misses swin_unet_wide and transunet_wide.
-   **Do not re-run R3b, R4 or R4b.** All three are complete.
-2. **R5b** (~1.2 h): the three diverged position arms in bf16. The cell
-   re-enters the same `r5_position` group, so the 65 finished arms resume-skip
-   and the group files come out complete at 68 entries. A commented-out
-   alternative in the same cell costs ~7.3 h and makes the affected within-model
-   comparisons precision-consistent.
-3. **The three Evaluation cells**, in that order (`evaluate_all_models` first --
-   it rewrites `evaluation_results.json`, which `colab_session.py` injects
-   into). About 115 models across seven groups. **This has never been timed:**
-   run the R1 group first and multiply its rate by 12.8 rather than trusting the
-   3-8 h guess.
-4. Free Drive per group with `offload_check()` -> `verify_offload.py` ->
-   `offload()`, then empty the Drive Trash. The programme needs 20-32 GB of
-   checkpoints; a free Google account has 15 GB.
+1. **Paper A**: the response letter (from the audit artifact) and the journal
+   choice are the author's. The main text says Computers in Biology and
+   Medicine while the header comment still says Medical Image Analysis.
+2. **Papers B and C** (YOLO): regenerated and rewritten. What is left is the
+   author's: restore the four authors in Paper B's anonymised citation for
+   camera-ready. The EF filter
+   claims rest on `results_revision/r1_canonical/ef_filter_ablation_rtx4060.json`
+   and `ef_filter_grid_rtx4060.json` (`scripts/yolo/ef_filter_grid.py`). The
+   old "vanishes on the 256 grid" claim was false and is withdrawn.
+3. **Paper D** (SSM): regenerate T1-T10 from `results_revision`, add a
+   position-ablation table and section, rewrite prose, and fix the builder's
+   R4 prose on `mamba_unet_v2_mamba2` (see below). Its probe loader needs a
+   fallback for `results/hardware/ssm_shared_mem_ada.jsonl`. If step 3 must
+   be redone, SSM groups run under WSL (`.venv-wsl`, the only place the Mamba
+   kernels build) with `finish_eval_local.py --steps 3 --batch_size 4`.
 
-## Open work, not blocking training
+## Open work, not blocking
 
-**`fill_tables.py` is still wired to the pre-revision session names**
-(`base_models`, `param_matched`, ...) and reads EF from fixed paths under
-`results/yolo/`. Pointed at the new sessions it would pair NEW Dice with OLD EF
-for every unchanged model name, silently. It must be rewired to
-`results_revision/` before any table is regenerated. Nothing else blocks tables.
+Author names/affiliation/funding TODOs; two missing citations; TRACE-1.2 and
+1.3; LAT-1 re-timing; response letters. Table T0 of Paper A overflows the
+margin by 43 pt (it did before the revision too). Paper B's Y3 and Y2 tables
+overhang the column by 6 and 12 pt; their content did not change in the regen.
 
-Also open: Paper B needs ~500 characters cut for its mandatory declarations;
-author names/affiliation/funding TODOs; two missing citations; TRACE-1.2 and
-1.3; LAT-1 re-timing; response letters.
+Every `\paragraph{Title.}` in Paper A renders with a double period, because elsarticle
+adds its own; it predates this work and is a one-pass cleanup.
+
+## Findings Paper D must carry (validation Dice; confirm against test)
+
+- The SSM gain tracks the parameter multiplier: where the block adds <=10 %
+  parameters the deltas are at or below the seed floor; the large gains (FPN,
+  DenseContext) are arms 2.5-5.4x their base. R3b splits it: fpn_wide
+  explains FPN's whole gain, while widening DenseContext *hurts*, so capacity
+  explains none of its gain. The honest claim is architecture-specific.
+- bfloat16 costs about 0.012-0.021 Dice against float16 for the same arm, ten
+  times the seed floor. Every bf16 row needs a precision column and a caveat.
+- Widening Swin by depth hurts (0.7729 vs 0.8139): a finding, not a control.
+- The published Mamba-2 {4 train, 6 fail} partition replicated exactly.
 
 ## Things that cost hours to rediscover
 
@@ -142,6 +120,13 @@ author names/affiliation/funding TODOs; two missing citations; TRACE-1.2 and
   (327808 or 655488 vs 101376); the notebook's R4 prose claiming
   `mamba_unet_v2_mamba2` fails on causal-conv1d's multiple-of-8 rule is wrong
   and must be corrected in the builder.
+- **The Drive connector in Claude is a different Google account** from the
+  one Colab writes to; read the downloaded `results_revision/` instead.
+- `fill_tables.py` reads only `<group>/evaluation/evaluation_results.json`
+  and skips folders starting with `_`. A `_replaced_*` copy once leaked a dead
+  FPN run (0.8514) into the tables; keep superseded copies `_`-prefixed.
+- `make_figures.py` takes its results from `fill_tables.load_all_results`;
+  never merge groups by file mtime (that plotted seed 2 as canonical).
 - fp16 divergence is not confined to the R3 controls: four R4 SSM arms went
   NaN too, while sibling arms of the same architectures finished. Treat fp16 as
   the suspect for any NaN, and rerun in bf16.
@@ -151,9 +136,10 @@ author names/affiliation/funding TODOs; two missing citations; TRACE-1.2 and
 - `notebooks/colab_revision.ipynb` — the only thing to run on Colab. Generated
   by `scripts/build_colab_notebook.py`; **edit the builder, never the .ipynb**.
 - `REVISION_PROGRESS.md` — full running log, newest section last.
-- `results_revision/` — downloaded results (git-ignored; 2.6 GB so far).
-- `results/` — the ORIGINAL pre-revision sessions. Every current paper number
-  comes from here. Do not delete.
+- `results_revision/` — downloaded results (git-ignored). Every revised paper
+  number comes from here.
+- `results/` — the ORIGINAL pre-revision sessions. Papers B, C and D still
+  quote these until they are regenerated. Do not delete.
 - Tests, all runnable: `test_trainer_resume.py` (resume + guard + bf16),
   `test_notebook_sync.py` and `test_notebook_rungroup.py` (need rsync + CUDA,
   e.g. WSL `.venv-wsl`), `test_notebook_status.py`, `check_notebook_syntax.py`,

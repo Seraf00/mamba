@@ -130,22 +130,26 @@ seam construction, no winding-order bugs --- not because it scores better.
 
 Table~\ref{tab:main} places the configuration alongside nine baselines on the
 official split. Averaged over three seeds it reaches $0.9113$ mean Dice and
-$3.809$\,mm HD95 at $2.7$\,M parameters, against $0.9121$/$4.081$\,mm for
-TransUNet ($102$\,M) and $0.9099$/$4.270$\,mm for nnU-Net ($15.6$\,M).
+$3.809$\,mm HD95 at $2.7$\,M parameters, against $0.9164$/$3.947$\,mm for
+nnU-Net ($15.6$\,M), the strongest baseline on both axes.
 
 The two axes do not give the same answer, and the difference is the point of
-this paper. On boundary distance the detector is the best in the benchmark by
-$0.271$\,mm, which is twice the $0.134$\,mm seed floor of
-Sec.~\ref{sec:noise} and therefore a difference we are willing to attribute. On
-overlap it is not distinguishable from the leading baselines: tested over the
-$50$ patients rather than the $200$ frames, with seeds averaged rather than the
-best selected, it separates from five of the nine baselines and not from
-TransUNet, nnU-Net, UNet-V1 or UNet-ResNet --- and its point estimate is
-$0.0008$ Dice \emph{behind} TransUNet.
+this paper. On boundary distance the detector is the best in the benchmark, but
+its margin over nnU-Net, $0.138$\,mm, is no larger than the $0.134$\,mm seed
+floor of Sec.~\ref{sec:noise}, so the margin alone is not a difference we are
+willing to attribute. What supports the ranking is the comparison of training
+runs rather than of means: the companion benchmark retrained five of the
+baselines with two further seeds~\cite{mazouni2026benchmark}, and every
+detector seed ($3.74$--$3.87$\,mm) lies below all 19 baseline training runs
+($3.93$--$7.00$\,mm). On overlap the order reverses: tested over the $50$
+patients rather than the $200$ frames, with seeds averaged rather than the best
+selected, the detector trails nnU-Net by $0.0051$ Dice, is indistinguishable
+from it and the next five baselines, and separates only from FPN-UNet,
+DenseContextU-Net and Swin-UNet.
 
 We report it this way because the alternative is available and flattering:
 scoring seed~0 over the $200$ frames yields $0.9151$ Dice and separation from
-eight of nine baselines. A paper arguing that single-seed frame-level tests
+seven of nine baselines. A paper arguing that single-seed frame-level tests
 overstate differences cannot then rest its own headline on one.
 
 Two external comparisons are available on the same official split. Against a
@@ -193,39 +197,74 @@ dominate. We report this because the opposite is commonly assumed.
 
 \input{tables/Y6_ef}
 
-Computed with the official implementation at native resolution, the detector
-reaches $9.24\%$ MAE at $r{=}0.756$: within the range spanned by the baselines
-($6.66$--$9.74\%$, $r{=}0.640$--$0.827$) but not leading them. We claim no EF
-advantage.
+Computed with the official implementation at native resolution, with TF32
+disabled as for the baselines, the detector reaches $4.79\%$ MAE at
+$r{=}0.880$ averaged over its three seeds: level with the six leading baselines
+($4.44$--$5.20\%$, $r{=}0.840$--$0.887$) and ahead of FPN-UNet, DenseContextU-Net
+and Swin-UNet ($6.16$--$12.22\%$). The CAMUS leaderboard's entries span
+$4.0$--$5.5\%$, with intra-observer variability at
+$4.7\%$~\cite{camusleaderboard}.
 
-The ceiling is more informative than the ranking. Feeding the \emph{ground-truth}
-masks through the identical pipeline yields $5.44\%$ MAE at $r{=}0.863$. That is
-the irreducible gap between mask-derived EF and the clinically recorded value,
-and it consumes the majority of every model's error. EF on CAMUS is therefore
-substantially method-limited rather than segmentation-limited.
+We claim no EF advantage, because a single run would not support any ranking among
+the leading models. The detector's seeds span $4.62$--$4.90\%$, and the companion
+benchmark finds that retraining one baseline architecture with a new seed moves its
+EF error by up to $1.04$ points~\cite{mazouni2026benchmark}, more than the $0.76$
+points separating the six.
+
+The oracle is more informative than the ranking. Feeding the \emph{ground-truth}
+masks through the identical pipeline yields $0.84\%$ MAE at $r{=}0.941$, exact for
+$41$ of $50$ patients; without one outlying patient it is $0.22\%$, and the $450$
+patients outside the test set agree ($0.22\%$ on validation, $0.31\%$ on training).
+In practice the recorded EF behaves as what this implementation computes from the
+expert contours, so the distance from the oracle to every model is segmentation
+error, not a limit of the method.
 
 \paragraph{A fault in the reference implementation} The official Simpson code
-selects \texttt{find\_contours($\cdot$)[0]} --- the first contour returned,
-ordered by position rather than by area. Ground truth is single-component, so
+keeps element~\texttt{[0]} of \texttt{find\_contours} --- the first contour
+returned, ordered by position rather than by area. Ground truth is single-component, so
 this never manifests and the fault has survived in released code. Model
-predictions carry occasional spurious blobs, and because EF requires all four of
-a patient's masks, a handful of such frames poisons whole patients.
+predictions can carry spurious blobs, and because EF requires all four of a
+patient's masks, one bad frame poisons the whole patient.
 
-We quantified this by re-running all nine baselines with the filter disabled.
-The effect is severe where it occurs and absent elsewhere. On UNet-V1, EF
-correlation collapses from $r{=}0.825$ to $r{=}0.080$ and MAE rises from
-$6.62\%$ to $11.34\%$ purely by removing the filter; DenseContextU-Net moves
-from $9.38\%$ to $12.88\%$ ($r$ $0.763$ to $0.550$). The remaining seven
-baselines are unchanged to the precision we report. Whether the fault bites
-therefore depends on whether a given model emits spurious components at all,
-which is not a property one can assume --- and a pipeline that never checks will
-not distinguish the two cases.
+We quantified this by scoring all nine baselines with and without the filter
+from one inference pass on the RTX~4060, whose filtered arm reproduces
+Table~\ref{tab:ef} exactly. The effect is severe where it occurs and absent
+elsewhere. On Swin-UNet, MAE rises from $12.22\%$ to $61.62\%$ and EF correlation
+falls from $r{=}0.573$ to $r{=}{-}0.024$ purely by removing the filter;
+DenseContextU-Net moves from $6.16\%$ to $15.34\%$ ($r$ $0.883$ to $0.099$). The
+damage falls on $20$ of $50$ patients on Swin-UNet and $6$ of $50$ on
+DenseContextU-Net, with predicted EF as extreme as $-482\%$. For the remaining
+seven baselines no patient's EF changes.
 
-We verified that this is specific to native-resolution evaluation. On a
-$256\times256$ grid the spurious components are sub-pixel and vanish, and
-filtering slightly \emph{degrades} the result. Practitioners computing EF from
-predictions at native resolution must apply a connected-component filter; those
-working on a resampled grid are protected by accident rather than by design.
+Emitting blobs is not sufficient. A stray component does harm only when it is
+returned before the ventricle: the filter changes the Simpson result in $26$ of
+Swin-UNet's $91$ multi-component frames, $7$ of DenseContextU-Net's $43$, and
+none of UNet-V1's $11$. Whether the fault bites therefore depends on how often
+and where a model emits spurious components, which is not a property one can
+assume --- and a pipeline that never checks will not distinguish the cases.
+
+The fault is not specific to native resolution. Native masks are
+nearest-neighbour upsamplings of the network grid, so the same components exist
+on both: all nine baselines have identical multi-component counts. Scored on the
+grid with the spacing rescaled to keep volumes physical, the same two models are
+affected, Swin-UNet from $12.26\%$ to $19.84\%$ and DenseContextU-Net from
+$6.52\%$ to $10.38\%$. Practitioners computing EF from predictions must apply a
+connected-component filter on any grid.
+
+\paragraph{A second fault: array orientation} The oracle caught an error of our
+own. NIfTI readers such as nibabel return arrays indexed $(x, y)$, whereas the
+official code assumes rows run along depth: its search for the mitral plane only
+accepts chords within $45^\circ$ of horizontal. On $(x, y)$ arrays it takes the
+long lateral wall for the mitral plane and sets the long axis across the ventricle.
+Nothing fails. Volumes stay plausible (mean EDV $108$\,ml against $96$\,ml), EF
+still correlates, and the oracle's $5.44\%$ MAE at $r{=}0.863$ reads naturally as
+the gap between mask-derived and recorded EF, which is how we first read it. The
+fault also inflated every model's error and changed the conclusions: on transposed
+arrays the detector scored $7.76\%$ behind seven baselines, and its seeds spanned
+$7.10$--$8.92\%$, a spread that largely vanishes in the correct orientation.
+Agreement between our copy and the reference code could not expose this, since both
+ran on the same arrays. Scoring the ground-truth masks against the recorded EF
+exposes it at once.
 
 \subsection{Detection reliability is a separate axis}
 \label{sec:detection}

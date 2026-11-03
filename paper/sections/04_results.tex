@@ -20,22 +20,28 @@ parameter count for each architecture on the official CAMUS test split.
 \input{tables/T1_main_dice}
 
 \paragraph{Headline ranking.}
-\textbf{TransUNet} achieves the highest mean Dice ($0.9121$), narrowly
-ahead of \textbf{nnU-Net} ($0.9099$, $\Delta = 0.0022$), \textbf{UNet-V1}
-($0.9085$), and \textbf{UNet-ResNet} ($0.9081$). The four top architectures
-are tightly clustered within $\Delta\text{Dice} \le 0.004$ ---
-within the Bonferroni-corrected statistical-significance band
-(Section~\ref{sec:results-significance}), so their ordering should not be
-read as a ranking. Below this band,
-\textbf{UNet-V2} ($0.8963$) and \textbf{Swin-UNet} ($0.8882$) form a
-mid-tier, and \textbf{DeepLabV3+} ($0.8602$), \textbf{FPN-UNet}
-($0.8596$), and \textbf{DenseContextU-Net} ($0.8505$) trail.
+\textbf{nnU-Net} achieves the highest mean Dice ($0.9164$), and it also
+leads every per-class column. Behind it, five architectures sit inside
+$0.0018$ of one another: \textbf{DeepLabV3+} ($0.9122$), \textbf{UNet-V2}
+($0.9112$), \textbf{UNet-V1} ($0.9108$), \textbf{TransUNet} ($0.9107$),
+and \textbf{UNet-ResNet} ($0.9104$). That spread is smaller than the
+run-to-run variation of a single architecture across seeds
+(Section~\ref{sec:results-significance}), so their order should not be
+read as a ranking. \textbf{FPN-UNet} follows at $0.9043$, and
+\textbf{DenseContextU-Net} ($0.8805$) and \textbf{Swin-UNet} ($0.8551$)
+trail.
+
+nnU-Net's lead is the one gap in the upper table that survives both
+tests we apply to it. At the patient level it is significantly better
+than every architecture except DeepLabV3+, and across three training
+seeds its lowest mean Dice ($0.9141$) still matches or exceeds the
+highest of any other seeded architecture.
 
 \paragraph{Per-class.}
-LV-endo Dice ranges $0.8962$ (FPN-UNet) to $0.9371$ (nnU-Net);
-LA Dice ranges $0.8492$ (DenseContextU-Net) to $0.9208$ (TransUNet);
-LV-epi is consistently the hardest class for every architecture (mean
-across models: $\Dice \approx 0.85$, versus $\approx 0.92$ for LV-endo).
+LV-endo Dice ranges from $0.8912$ (Swin-UNet) to $0.9415$ (nnU-Net), and
+LA Dice from $0.8627$ (Swin-UNet) to $0.9243$ (nnU-Net). LV-epi is the
+hardest class for every architecture (mean across models
+$\Dice \approx 0.88$, against $\approx 0.93$ for LV-endo).
 
 Table~\ref{tab:iou} reports the same decomposition under intersection-over-union.
 IoU orders the architectures almost identically to Dice, which is expected of two
@@ -55,34 +61,42 @@ pixel spacing.
 \input{tables/T2_boundary}
 
 \paragraph{HD95.}
-TransUNet again leads with HD95 $= 4.08$~mm, followed by UNet-ResNet
-($4.26$~mm) and nnU-Net ($4.27$~mm), UNet-V1 ($4.62$~mm), Swin-UNet
-($5.08$~mm), and UNet-V2 ($5.29$~mm). All boundary distances are computed
+nnU-Net again leads with HD95 $= 3.95$~mm, followed by DeepLabV3+
+($4.11$~mm), UNet-ResNet ($4.14$~mm), TransUNet ($4.18$~mm), UNet-V2
+($4.24$~mm), FPN-UNet ($4.28$~mm), and UNet-V1 ($4.41$~mm); Swin-UNet
+($6.85$~mm) and DenseContextU-Net ($7.00$~mm) are well behind. All boundary distances are computed
 at the native image resolution: CAMUS frames are approximately
 $630 \times 519$ with a typical spacing of $0.308$~mm, so each prediction
 is resampled back to its native grid before the distance transform is
 taken. Measuring on the $256 \times 256$ network grid while applying the
 native spacing would under-report every distance by the resampling factor
 of $\sim$$2.2$, and we caution that this is an easy error to make silently.
-The three best architectures sit within $0.2$~mm of one another
-(TransUNet $4.08$, UNet-ResNet $4.26$, nnU-Net $4.27$), and the top four
-within $0.54$~mm --- a spread well inside the training-variance floor
-discussed in Section~\ref{sec:discussion}. All of them cluster around the
-published CAMUS
-nnU-Net baseline of $\approx 4.3$~mm \citep{leclerc2019}. Under a unified
-modern protocol, then, boundary accuracy on CAMUS appears to have
-saturated: our reproduction matches the 2019 baseline rather than
-improving on it. That baseline was in any case reported under the original
-CAMUS evaluation convention, which differs from our per-sample HD95, so
-the cross-paper comparison is indicative rather than strictly
+The three best architectures sit within $0.19$~mm of one another
+(nnU-Net $3.95$, DeepLabV3+ $4.11$, UNet-ResNet $4.14$), and the seven
+best within $0.46$~mm. Seeds move these values by a comparable amount:
+nnU-Net's own HD95 spans $3.95$--$4.13$~mm across three seeds, and one
+UNet-ResNet seed reaches $3.93$~mm, so nnU-Net's boundary lead, unlike
+its Dice lead, is not robust to retraining. The CAMUS leaderboard reports
+full Hausdorff distance rather than HD95, so for that comparison we computed
+it on LV-endo: nnU-Net reaches $4.67$~mm at ED and $4.51$~mm at ES, and the
+seven leading architectures span $4.61$--$5.07$~mm and $4.51$--$5.05$~mm. The
+leaderboard lists its nnU-Net entry at $4.3$ and $4.2$~mm, the original U-Net
+at $5.3$ and $5.5$~mm, and intra-observer variability at $4.6$ and $4.5$~mm
+\citep{camusleaderboard}. Boundary accuracy on CAMUS therefore appears close
+to saturated: our best models sit at the intra-observer level and a few tenths
+of a millimetre behind the best published entry, not a multiple away. That
+comparison assumes the leaderboard's test set is the official split we use,
+which its page does not state, so it is indicative rather than strictly
 like-for-like.
 
 \paragraph{ED versus ES.}
-Table~\ref{tab:edes} reports ED- and ES-stratified mean Dice and HD95. The
-two phases are closely matched for every architecture (mean Dice within
-$\approx 0.007$ and HD95 within $\approx 1.4$~mm), with no consistent
-advantage to either phase. This is a reassuring property for biplane EF, which
-depends on both phases symmetrically.
+Table~\ref{tab:edes} reports ED- and ES-stratified mean Dice and HD95. For
+the six leading architectures the two phases are closely matched: ES Dice
+is marginally higher for every one of them, by at most $0.005$, and HD95
+differs by at most $0.08$~mm. The three weaker architectures lose more at
+end-systole on the boundary axis, by up to $1.3$~mm for
+DenseContextU-Net. Symmetric phase accuracy matters for biplane EF, which
+takes the ratio of the two volumes.
 
 \input{tables/T3_edes}
 
@@ -94,90 +108,93 @@ Table~\ref{tab:ef} reports biplane Simpson's EF error per architecture.
 
 \input{tables/T4_ef}
 
-\paragraph{Best EF agreement, and the floor beneath it.}
-\textbf{UNet-V1} produces the most accurate EF estimates
-(MAE $= 6.62\%$, Bland--Altman bias
-$-0.42\%$), with TransUNet
-(MAE $= 7.36\%$) and UNet-ResNet
-(MAE $= 7.42\%$) close behind. Correlation separates them even
-less: TransUNet attains the highest at $r = 0.826$, ahead of
-UNet-V1's $0.825$, so the two lead on different EF statistics.
+\paragraph{Best EF agreement, and the check beneath it.}
+Six architectures sit together: \textbf{DeepLabV3+} has the lowest error
+(MAE $= 4.44\%$, $r = 0.887$, Bland--Altman bias $-2.12\%$), followed by
+UNet-V1 ($4.70\%$), nnU-Net ($4.80\%$, $r = 0.867$), TransUNet ($4.84\%$),
+UNet-ResNet ($5.04\%$), and UNet-V2 ($5.20\%$).
 
-The informative row, however, is the last one. Passing the \emph{ground-truth}
-masks through the identical pipeline gives MAE $= 5.44\%$ ($r = 0.863$), so no
-architecture comes within $1.2$ points of the floor and none crosses it. That
-residual is not a segmentation error: it is what biplane Simpson's method loses
-when it reconstructs a three-dimensional ventricle from two views, plus the
-disagreement between the clinically recorded EF and any mask-derived estimate.
-Reported inter-observer LVEF error of $\sim$$7$--$10\%$ sits at the same scale,
-which is the honest comparison to draw --- a like-for-like mask-derived
-agreement, not a claim of clinical parity.
+That ordering does not survive retraining. Across three seeds, a single
+architecture's EF MAE moves by $0.24$ to $1.04$ points; DeepLabV3+ itself
+spans $4.44$--$5.48\%$ and UNet-V1 reaches $4.18\%$ at another seed. The whole
+spread among the six is $0.76$ points, so EF does not rank them, and DeepLabV3+
+is not separable from nnU-Net at the patient level ($p = 0.32$, unadjusted).
 
-One qualification on the word ``floor''. The oracle carries a Bland--Altman
-bias of $+3.12\%$: mask-derived EF systematically overestimates the recorded
-clinical value, whatever the masks. Mean absolute error is therefore not
-monotone in segmentation quality, because a model whose own bias runs the other
-way has its errors partially cancel and can post a lower MAE without being more
-faithful to the anatomy. The oracle bounds what \emph{perfect} masks achieve
-under this estimator; it does not bound MAE in general. For the nine
-architectures here the distinction is moot --- none approaches $5.44\%$, and
-none exceeds the oracle's $r = 0.863$ either --- but any comparison that puts a
-model at or under the oracle should be read on correlation and bias rather than
-on MAE alone.
+The informative row is the last one. Passing the \emph{ground-truth} masks
+through the identical pipeline gives MAE $= 0.84\%$ ($r = 0.941$): exact for
+$41$ of the $50$ patients and within one point for $47$. One patient accounts
+for most of the residual (recorded EF $19\%$ against $50\%$ from the masks);
+without that patient the MAE is $0.22\%$. Patients outside the test set agree:
+$0.22\%$ ($r = 0.999$) on the $50$ validation patients and $0.31\%$
+($r = 0.992$) on the $400$ training patients. In practice, then, the recorded
+EF behaves as what this implementation computes from the expert contours. The
+oracle is a check on the pipeline rather than a bound, and the distance from it
+to the models is segmentation error: the best architecture sits $3.6$ points
+above it ($p < 0.001$).
 
-Read against that floor, EF separates architectures far less sharply than bulk
-overlap does: the spread from best to worst is $4.0$ points on a quantity
-whose irreducible component is $5.4$. The limits of agreement make the same
-point per patient, spanning
-$[-15.7, +14.8]\%$
-even for the best model.
+The fair external yardstick is the observers and the leaderboard. Its nnU-Net
+entry reaches $4.7\%$ ($r = 0.857$), its best entries $4.0\%$, and intra-observer
+variability is $4.7\%$ ($r = 0.896$) \citep{camusleaderboard}; inter-observer MAE
+on a CAMUS subset is $8.5$--$13.4\%$ \citep{leclerc2019}. Our six leading models
+therefore sit at the intra-observer level and below inter-observer disagreement,
+which is a statement about agreement with one annotator's contours, not a claim
+of clinical parity. The per-patient limits of agreement stay wide,
+$[-13.9, +9.6]\%$ even for the model with the lowest MAE.
 
-Two ordering effects survive and are worth stating. The best-Dice architecture
-is not the best on the clinical axis --- TransUNet is second on EF --- and
-nnU-Net, which leads no EF column, sits mid-table at $8.32\%$. The
-Transformer-only Swin-UNet remains weak among the competitive models
-($9.44\%$, $r = 0.640$) despite adequate bulk Dice,
-consistent with contours that are locally plausible but systematically biased in
-a way Simpson's integration compounds.
+Three effects at the bottom of the table are large enough to state.
+DenseContextU-Net ($6.16\%$) and FPN-UNet ($6.30\%$) fall outside the
+$4.18$--$5.48\%$ range the five seeded architectures cover across all their
+seeds, and both carry a systematic underestimate (bias $-4.96\%$ and $-3.50\%$),
+so that DenseContextU-Net keeps a high correlation ($r = 0.883$) despite its
+error. Swin-UNet is far behind every other model ($12.22\%$, $r = 0.573$), and its
+bias of $-10.02\%$ says why: it underestimates EF systematically rather than
+scattering around it. That is the signature of contours biased in one
+direction, which Simpson's integration compounds rather than averages away. The
+largest-component filter is not optional for these models. Without it,
+Swin-UNet's MAE rises to $61.62\%$ ($r = -0.024$) and DenseContextU-Net's to
+$15.34\%$ ($r = 0.099$), because the official code measures the first contour it
+finds; the other seven are unchanged.
 
-\paragraph{Arithmetic precision changes the EF table.}
+\paragraph{An orientation fault that looks like a limit of the estimator.}
+The oracle caught an error of our own. NIfTI readers such as nibabel return
+arrays indexed $(x, y)$, whereas the official code assumes rows run along depth:
+its search for the mitral plane only accepts chords within $45^\circ$ of
+horizontal. On $(x, y)$ arrays it takes the long lateral wall for the mitral
+plane and sets the long axis across the ventricle. Nothing fails. Volumes stay
+plausible (mean EDV $108$~ml against $96$~ml), EF still correlates ($r = 0.863$ on
+ground-truth masks), and the oracle's MAE of $5.44\%$ with a bias of $+3.12\%$
+reads naturally as what a biplane estimator loses, which is how we read it in a
+preliminary round of this benchmark. It also inflated the models' errors and
+reordered them: $6.26$--$7.26\%$ for the leading seven, with nnU-Net first.
+Segmentation metrics are unaffected, because they do not depend on orientation.
+Scoring the ground-truth masks against the recorded EF exposes the fault at once,
+and we recommend that check for any EF pipeline on this dataset.
+
+\paragraph{Arithmetic precision barely moves a correct EF pipeline.}
 Every EF value above is computed in full FP32. This is worth stating because it
 is not the default: PyTorch enables TensorFloat-32 for convolution and matrix
 multiplication on Ampere-class and later GPUs, and TF32 carries a 10-bit
-mantissa against FP32's 23. We found that this silently changes the reported
-result. Disabling TF32 moves FPN-UNet's EF MAE from $9.72$ to $10.60$ and
-TransUNet's by $0.60$ --- differences larger than the gaps separating adjacent
-architectures in this table.
+mantissa against FP32's 23. Scoring the retrained checkpoints both ways, EF MAE
+moves by $0.02$--$0.12$ points across the six leading architectures and by $0.36$
+for Swin-UNet, the order of the six does not change, and no patient moves by more
+than $4$ EF points. On one preliminary checkpoint, disabling TF32 alone reproduces
+the fully pinned value, and run-to-run variation with everything unpinned is
+$0.04$ points.
 
-We isolated the cause by ablating each control separately on one architecture.
-Run-to-run variation with everything unpinned is only $0.02$ points; forcing
-cuDNN determinism changes nothing at all; requiring deterministic algorithms
-accounts for $0.28$; disabling TF32 accounts for the entire remaining shift.
-The effect is not rounding. Twenty-six of the fifty test patients change, some
-by as much as $14$ EF points and some end-diastolic volumes by around $20$~ml,
-because a precision change flips pixels along an ambiguous basal boundary, the
-largest-connected-component filter turns that into a discrete choice, and
-Simpson's method needs all four of a patient's frames to score them at all.
+The sensitivity we first measured was far larger, and the transposed arrays
+explain why. On those arrays disabling TF32 moved FPN-UNet's preliminary EF MAE
+from $9.72$ to $10.60$ and one patient by $14$ EF points, because a mitral-plane
+search running along the lateral wall turns a few flipped pixels into a different
+long axis. In image orientation the same flips do little. A large sensitivity to
+arithmetic precision is therefore worth treating as a symptom of the pipeline.
 
-FP32 is the more accurate computation, so the previously reported figures were
-flattered by reduced precision rather than harmed by it.
-
-With TF32 disabled and seeds fixed the pipeline becomes reproducible, and
-markedly more portable than we expected. Independent runs in separate processes
-return bit-identical values for all nine architectures. Repeating the
-measurement on a different operating system, with a different PyTorch build
-($2.10.0$ against $2.9.1$) and a different image-processing library version,
-reproduces eight of the nine exactly; the ninth differs by $0.04$ percentage
-points and the ranking is unchanged. Before pinning, the same cross-environment
-comparison moved six of nine architectures and exchanged third and fourth place.
-Arithmetic precision, not the software environment, was doing almost all of the
-work.
-
-We report this because a benchmark that does not state its arithmetic precision
-is not reproducible even in principle, and because the effect here exceeds the
-architectural differences the benchmark exists to measure. The practical
-recommendation is one line of configuration: disable TF32 when reporting a
-derived clinical quantity, and say that you did.
+With TF32 disabled and seeds fixed the pipeline is reproducible and portable.
+Independent runs in separate processes return identical values for all nine
+preliminary checkpoints, and on the retrained checkpoints a different operating
+system, PyTorch build ($2.10.0$ against $2.9.1$) and image-processing library
+version reproduce every patient's EF for all nine architectures. Every model in
+this paper was trained and evaluated with TF32 disabled and cuDNN in deterministic
+mode, which costs little and removes the question.
 
 %------------------------------------------------------------------------------
 \subsection{Robustness across image quality}
@@ -187,13 +204,13 @@ CAMUS assigns each patient an expert image-quality grade (\emph{Good},
 \emph{Medium}, \emph{Poor}). Table~\ref{tab:quality} reports mean Dice
 stratified by that grade. Every architecture degrades monotonically from
 Good to Poor, confirming that acquisition quality is a primary driver of
-segmentation difficulty on CAMUS. The degradation is, however, markedly
-gentler for the top-tier architectures: TransUNet and nnU-Net lose only
-$\sim$$0.02$--$0.03$ Dice from Good to Poor and remain above $0.89$ on
-Poor-quality frames, whereas the weakest models (DeepLabV3+,
-DenseContextU-Net) drop by $0.04$ or more and fall below $0.83$.
-Robustness to image quality therefore tracks overall accuracy rather than
-trading off against it.
+segmentation difficulty on CAMUS. The six leading architectures and
+FPN-UNet lose $0.025$--$0.037$ Dice from Good to Poor and all stay above
+$0.88$ on Poor-quality frames; nnU-Net leads in every grade. DenseContextU-Net
+degrades no faster than they do ($0.030$) but starts lower, and Swin-UNet
+both starts lowest and degrades most ($0.044$, to $0.82$). Robustness to
+image quality therefore tracks overall accuracy rather than trading off
+against it.
 
 \input{tables/T5_quality}
 
@@ -206,14 +223,14 @@ single-image inference latency, and peak GPU memory.
 
 \input{tables/T6_efficiency}
 
-The accuracy--cost Pareto frontier is dominated at the small-model end by
-nnU-Net ($15.6$~M parameters, Dice $0.9099$, $2.4$~ms latency) and at the
-high-accuracy end by TransUNet ($102.1$~M parameters, Dice $0.9121$,
-$7.9$~ms). The marginal gain of TransUNet over nnU-Net ($+0.0022$ Dice ---
-within training variance, Section~\ref{sec:results-significance}) costs
-$6.5\times$ the parameters and $\approx 3.3\times$ the inference time,
-making nnU-Net the clear choice for deployment-constrained settings.
-Figure~\ref{fig:pareto} renders the trade-off as a scatter plot.
+On this benchmark there is no accuracy--cost trade-off to make. nnU-Net
+is simultaneously the most accurate architecture and the second smallest
+($15.6$~M parameters, Dice $0.9164$, $2.4$~ms latency); the only model
+with fewer parameters is DenseContextU-Net, which is $0.036$ Dice behind.
+The parameter--accuracy Pareto front therefore has just these two points
+(Figure~\ref{fig:pareto}). Every larger architecture, up to TransUNet at
+$102.1$~M parameters and $7.9$~ms, buys lower Dice than nnU-Net, not
+higher.
 
 Table~\ref{tab:efficiency} also exposes a cautionary outlier: at $2.2$~M
 parameters DenseContextU-Net is by far the smallest model, yet it records
@@ -243,52 +260,53 @@ $50$ patients rather than the $200$ frames. The frames are two views and two
 phases of each patient, so treating them as independent observations inflates
 the sample fourfold and lowers the bar for significance; the patient is the unit
 about which any clinical claim is made. For transparency: on this benchmark the
-choice changes nothing --- $27$ of the $36$ pairs are significant under either
-unit --- because the differences that survive correction are far larger than the
-extra power the wrong unit would buy. We report the patient-level test because
-it is the correct estimand, not because it alters the outcome.
+choice changes nothing --- $25$ of the $36$ pairs are significant under either
+unit, and they are the same $25$ --- because the differences that survive
+correction are far larger than the extra power the wrong unit would buy. We
+report the patient-level test because it is the correct estimand, not because
+it alters the outcome.
 
 \input{tables/T7_wilcoxon}
 
-\paragraph{Top-tier band.}
-The nine non-significant pairs form exactly two cliques and nothing else. All
-six pairs among the four highest-Dice architectures (TransUNet, nnU-Net,
-UNet-ResNet, UNet-V1) are indistinguishable, as are all three among the lowest
-(DeepLabV3+, FPN-UNet, Dense\-Context\-U-Net); every one of the remaining $27$ pairs
-separates. The leaderboard is therefore better read as three tiers than as a
-ranking of nine. Two of the three architectures in the lower clique are among
-those whose training stopped early, so that grouping may reflect a shared
-training artefact rather than a shared architectural limit. Full pairwise
+\paragraph{Tiers.}
+The eleven non-significant pairs have a simple structure. Ten of them
+are the pairs among UNet-V2, UNet-V1, TransUNet, UNet-ResNet, and
+DeepLabV3+, which are indistinguishable from one another. nnU-Net
+separates from every architecture except DeepLabV3+, and the eleventh
+non-significant pair is that one. FPN-UNet, Dense\-Context\-U-Net, and
+Swin-UNet each separate from every other architecture. The leaderboard is
+therefore better read as nnU-Net, then a band of five, then three
+individually ranked weaker models, than as a ranking of nine. Full pairwise
 $p$-values are released as supplementary data.
 
-\paragraph{Small Dice gaps are within training variance.}
-The differences separating the top-tier architectures are of order
-$0.002$--$0.005$ Dice. We caution against over-interpreting them: in our
-experiments, re-training an identical architecture under the same nominal
-protocol in a different compute session shifted its mean Dice by a
-comparable or larger amount (in the most extreme case, DeepLabV3+ varied by
-$0.057$ between two runs). The bulk-Dice ranking within the top tier should
-therefore be read as a band of statistically and practically equivalent
-models, not a strict order. The architecturally meaningful differences in
-this benchmark are the larger-magnitude ones: the boundary accuracy
-(HD95), the clinical EF agreement, and the efficiency trade-off,
-discussed in Section~\ref{sec:discussion}.
+\paragraph{Seed variance.}
+A test that two trained models differ is not a test that two
+\emph{architectures} differ, because each architecture was trained once. To
+measure how much a single training run can move, we retrained five
+architectures (nnU-Net, DeepLabV3+, TransUNet, UNet-ResNet, UNet-V1) with
+two further seeds under the identical protocol. Across the three seeds, a
+single architecture's test Dice moves by $0.0013$ (UNet-V1) to $0.0035$
+(UNet-ResNet). The five-model band above spans $0.0018$, inside that
+range, so its internal order is noise. nnU-Net's lead is not: its seed mean
+is $0.9152$ against $0.9125$ for the next-best seeded architecture
+(DeepLabV3+), and its lowest seed is at or above every other architecture's
+highest. Swin-UNet, DenseContextU-Net, FPN-UNet, and UNet-V2 were trained
+with one seed only; their positions rest on a single run.
 
 The critical-difference diagram of Figure~\ref{fig:cd} renders the
 banding visually: architectures joined by a horizontal bar are not
-significantly different in average per-sample rank. Here average rank
-tracks mean Dice closely --- the two orderings agree for all nine
-architectures --- and TransUNet leads on both, with an average rank of
-$2.96$ across the $200$ test frames against nnU-Net's $3.10$.
+significantly different in average per-sample rank. nnU-Net leads with an
+average rank of $3.35$ across the $200$ test frames, against $3.98$ for
+DeepLabV3+; the four architectures behind DeepLabV3+ fall within $0.16$ of
+a rank of one another.
 
 Aggregating to the $50$ patients before ranking, which is the correct
 inferential unit given that the $200$ frames are four views and phases of
-each patient, leaves TransUNet first ($2.68$) but exchanges second and
-third between nnU-Net ($2.92$) and UNet-V1 ($2.82$). The four leading
-architectures span only $0.37$ of a rank at the frame level and fall
-inside a single clique, and their order is not stable to the choice of
-aggregation unit. Both observations point the same way: the top tier is a
-statistically equivalent band, not a ranking.
+each patient, widens nnU-Net's lead ($2.52$ against $3.62$) and reorders
+the band behind it: UNet-V2 rises from a tie for fourth to third, and
+TransUNet falls from that tie to sixth. Both observations point the same way: nnU-Net
+is a clear first, and the five behind it are a statistically equivalent
+band, not a ranking.
 
 \begin{figure}[t]
 \centering
@@ -305,19 +323,21 @@ different.}
 \subsection{Qualitative results}
 \label{sec:results-qualitative}
 
-Figure~\ref{fig:qualitative} shows sample predictions from the top four
-architectures plus a bottom-tier representative on three patients spanning
-the Good / Medium / Poor image-quality grades.
+Figure~\ref{fig:qualitative} shows sample predictions from the four
+highest-Dice architectures plus a lower-tier representative on three
+patients spanning the Good / Medium / Poor image-quality grades.
 
 \begin{figure}[p]
 \centering
 \includegraphics[height=0.9\textheight]{figures/fig_qualitative}
 \caption{Qualitative predictions on three test patients spanning the Good,
 Medium, and Poor image-quality grades (columns). The top row is the expert
-ground truth; the remaining rows are, top to bottom, TransUNet, nnU-Net,
-UNet-ResNet, UNet-V1, and DeepLabV3+. Overlay colours: LV-endocardium
-(red), LV-epicardium / myocardium (green), and left atrium (blue). Boundary
-errors concentrate at the LV apex and the mitral-valve plane, and grow
-visibly from Good to Poor acquisition quality.}
+ground truth; the remaining rows are, top to bottom, nnU-Net, DeepLabV3+,
+UNet-V2, UNet-V1, and DenseContextU-Net. Overlay colours: LV-endocardium
+(red), LV-epicardium / myocardium (green), and left atrium (blue). The four
+leading architectures are hard to tell apart at this scale; their errors
+concentrate at the apex and along the lateral epicardial border.
+DenseContextU-Net's epicardial contour is visibly ragged on the Medium and
+Poor frames.}
 \label{fig:qualitative}
 \end{figure}
