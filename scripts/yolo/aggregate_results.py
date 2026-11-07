@@ -74,7 +74,7 @@ RUN_LABEL = {
     "E5_echo": "Echo-aware", "E5_coco": "Stock COCO", "E5_none": "None",
     "E5_echo_fliplr": "Echo-aware + h-flip",
     "E6_pretrained": "COCO-pretrained", "E6_scratch": "From scratch",
-    "E7_edes": "ED/ES only (1.6k)", "E7_seq": "+ cycle frames (~20k)",
+    "E7_edes": "ED/ES only (1.6k)", "E7_seq": "+ cycle frames (17k)",
     "E8_n96": "96 vertices", "E8_n32": "32 vertices",
     "E9_seed0": "seed 0", "E9_seed1": "seed 1", "E9_seed2": "seed 2",
     "I1_conf10": "conf 0.10", "I1_conf25": "conf 0.25", "I1_conf50": "conf 0.50",
@@ -84,8 +84,8 @@ RUN_LABEL = {
     "E11_best_seed2": "seed 2",
     "E12_bw0": "$\lambda=0$ (stock)", "E12_bw20": "$\lambda=2$",
     "E12_bw50": "$\lambda=5$", "E12_bw100": "$\lambda=10$",
-    "E13_box_half": "box $\times$0.5", "E13_box_double": "box $\times$2",
-    "E13_cls_double": "cls $\times$2", "E13_dfl_double": "dfl $\times$2",
+    "E13_box_half": "box $\\times$0.5", "E13_box_double": "box $\\times$2",
+    "E13_cls_double": "cls $\\times$2", "E13_dfl_double": "dfl $\\times$2",
     "E13_adamw": "AdamW", "E13_sgd": "SGD",
 }
 

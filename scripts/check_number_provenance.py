@@ -56,7 +56,7 @@ GENERATED: Dict[str, set] = {
         "T0_archs.tex",
         "T1_main_dice.tex", "T2_boundary.tex", "T3_edes.tex", "T4_ef.tex",
         "T5_quality.tex", "T6_efficiency.tex", "T7_wilcoxon.tex",
-        "T8_iou.tex",
+        "T8_iou.tex", "T9_protocol.tex", "T10_grid.tex", "T11_seeds.tex", "T12_intervals.tex",
     },
     "B": {"Y1_main.tex", "Y2_ablation.tex", "Y3_ceiling.tex", "Y4_stats.tex"},
     "C": {
@@ -68,6 +68,7 @@ GENERATED: Dict[str, set] = {
         "T2_main_leaderboard.tex", "T3_perclass.tex", "T4_edes.tex",
         "T5_variants.tex", "T6_failures.tex", "T7_param_matched.tex",
         "T8_efficiency.tex", "T9_wilcoxon.tex", "T10_shared_mem.tex",
+        "T11_position.tex",
     },
 }
 

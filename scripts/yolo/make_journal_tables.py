@@ -58,7 +58,9 @@ def table_latency(path: Path, out: Path) -> None:
         "median of 50 iterations after 10 warm-up, on one RTX~4060 Laptop GPU. "
         "Every model is timed at both resolutions so that input size is "
         "separated from architecture; no accuracy is claimed at the off-design "
-        "size. Swin-UNet is shape-constrained and is timed at 224/448.}",
+        "size. Swin-UNet is shape-constrained and is timed at 224/448. TransUNet "
+        "does not run at 640\\,px and is omitted, and DenseCtx-UNet's 640\\,px "
+        "figure is consistent with exhausting the 8\\,GB GPU.}",
         "\\label{tab:latency}", "\\small",
         "\\begin{tabular}{lrrr}", "\\toprule",
         "Model & @256\\,px & @640\\,px & ratio \\\\",

@@ -56,18 +56,19 @@ class TransformerEncoderBlock(nn.Module):
         num_heads: int,
         mlp_ratio: float = 4.0,
         drop: float = 0.0,
-        attn_drop: float = 0.0
+        attn_drop: float = 0.0,
+        ln_eps: float = 1e-5
     ):
         super().__init__()
 
-        self.norm1 = nn.LayerNorm(embed_dim)
+        self.norm1 = nn.LayerNorm(embed_dim, eps=ln_eps)
         self.attn = nn.MultiheadAttention(
             embed_dim, num_heads,
             dropout=attn_drop,
             batch_first=True
         )
 
-        self.norm2 = nn.LayerNorm(embed_dim)
+        self.norm2 = nn.LayerNorm(embed_dim, eps=ln_eps)
         mlp_hidden = int(embed_dim * mlp_ratio)
         self.mlp = nn.Sequential(
             nn.Linear(embed_dim, mlp_hidden),
@@ -111,7 +112,8 @@ class VisionTransformer(nn.Module):
         mlp_ratio: float = 4.0,
         drop: float = 0.0,
         attn_drop: float = 0.0,
-        max_seq_len: int = 256
+        max_seq_len: int = 256,
+        ln_eps: float = 1e-5
     ):
         super().__init__()
 
@@ -127,12 +129,12 @@ class VisionTransformer(nn.Module):
         # Transformer encoder layers
         self.layers = nn.ModuleList([
             TransformerEncoderBlock(
-                embed_dim, num_heads, mlp_ratio, drop, attn_drop
+                embed_dim, num_heads, mlp_ratio, drop, attn_drop, ln_eps
             )
             for _ in range(num_layers)
         ])
 
-        self.norm = nn.LayerNorm(embed_dim)
+        self.norm = nn.LayerNorm(embed_dim, eps=ln_eps)
         self.gradient_checkpointing = False
 
     def enable_gradient_checkpointing(self):
@@ -282,12 +284,54 @@ class ResNetV2Encoder(nn.Module):
         return x0, x1, x2, x3
 
 
+class HybridR50Encoder(nn.Module):
+    """The ResNet-50 (3, 4, 9) of timm's R50+ViT-B/16 hybrid, the checkpoint TransUNet starts from.
+
+    Built by timm, so its stem, 'same' padding, post-activation bottlenecks (conv -> GroupNorm -> ReLU) and
+    downsample norms are exactly those the pretrained weights expect. Returns the same four feature maps as
+    ``ResNetV2Encoder``. The transformer half of the checkpoint is kept in ``hybrid_state`` for TransUNet
+    to load, then dropped.
+    """
+
+    TIMM_NAME = 'vit_base_r50_s16_224.orig_in21k'
+
+    def __init__(self, in_channels: int = 1, pretrained: bool = True):
+        super().__init__()
+        import timm
+        hybrid = timm.create_model(self.TIMM_NAME, pretrained=pretrained)
+        backbone = hybrid.patch_embed.backbone
+        conv = backbone.stem.conv
+        if in_channels != 3:
+            # Grayscale: average the RGB filters, as for the other pretrained encoders.
+            new = type(conv)(in_channels, conv.out_channels, kernel_size=conv.kernel_size[0],
+                             stride=conv.stride[0], bias=False, eps=conv.eps)
+            with torch.no_grad():
+                new.weight.copy_(conv.weight.mean(dim=1, keepdim=True).repeat(1, in_channels, 1, 1))
+            conv = new
+        self.stem_conv = conv
+        self.stem_norm = backbone.stem.norm      # GroupNorm + ReLU
+        self.stem_pool = backbone.stem.pool
+        self.layer1, self.layer2, self.layer3 = backbone.stages[0], backbone.stages[1], backbone.stages[2]
+        self.hybrid_state = ({k: v for k, v in hybrid.state_dict().items()
+                              if not k.startswith('patch_embed.backbone')} if pretrained else None)
+
+    def forward(self, x):
+        x0 = self.stem_norm(self.stem_conv(x))  # /2, 64 ch
+        x1 = self.layer1(self.stem_pool(x0))    # /4, 256 ch
+        x2 = self.layer2(x1)                    # /8, 512 ch
+        x3 = self.layer3(x2)                    # /16, 1024 ch
+        return x0, x1, x2, x3
+
+
 class TransUNet(nn.Module):
     """
     TransUNet: Hybrid CNN-Transformer for Medical Image Segmentation.
 
     Architecture (matching Chen et al., 2021):
-    1. ResNetV2 encoder (layers 3,4,9) with Weight Standardization + GroupNorm
+    1. ResNet-50 encoder (layers 3,4,9) with Weight Standardization + GroupNorm.
+       ``encoder='hybrid'`` (default) is the R50 of the R50+ViT-B/16 hybrid checkpoint that TransUNet
+       starts from, loaded with its transformer, projection and position embeddings. ``encoder='bit'`` is
+       the pre-activation BiT encoder that every TransUNet checkpoint trained before 2026-11-07 uses.
     2. Features flattened and processed by ViT-B/16 (12 layers, 768-dim, 12 heads)
     3. Conv1x1 projection (768 -> 512) after transformer
     4. Cascaded upsampler decoder with channels (256, 128, 64, 16)
@@ -317,18 +361,22 @@ class TransUNet(nn.Module):
         vit_dim: int = 768,
         mlp_ratio: float = 4.0,
         drop_rate: float = 0.1,
-        drop_path_rate: float = 0.0
+        drop_path_rate: float = 0.0,
+        encoder: str = 'hybrid'
     ):
         super().__init__()
 
         self.in_channels = in_channels
         self.num_classes = num_classes
         self.img_size = img_size
+        if encoder not in ('hybrid', 'bit'):
+            raise ValueError(f"encoder must be 'hybrid' or 'bit', not {encoder!r}")
+        self.encoder_kind = encoder
 
-        # ---------------------------------------------------------------
-        # Fix 2: Custom ResNetV2 encoder (replaces torchvision ResNet50)
-        # ---------------------------------------------------------------
-        self.encoder = ResNetV2Encoder(in_channels=in_channels, layers=(3, 4, 9))
+        if encoder == 'hybrid':
+            self.encoder = HybridR50Encoder(in_channels=in_channels, pretrained=pretrained)
+        else:
+            self.encoder = ResNetV2Encoder(in_channels=in_channels, layers=(3, 4, 9))
 
         # Skip channels from ResNetV2: x0=64 (/2), x1=256 (/4), x2=512 (/8)
         self.skip_channels = [64, 256, 512]
@@ -344,7 +392,9 @@ class TransUNet(nn.Module):
             num_heads=vit_heads,
             mlp_ratio=mlp_ratio,
             drop=drop_rate,
-            max_seq_len=(img_size // 16) ** 2
+            max_seq_len=(img_size // 16) ** 2,
+            # ViT-B/16 uses 1e-6; checkpoints trained before 2026-11-07 (encoder='bit') used 1e-5.
+            ln_eps=1e-6 if encoder == 'hybrid' else 1e-5,
         )
 
         # ---------------------------------------------------------------
@@ -384,9 +434,58 @@ class TransUNet(nn.Module):
         # ---------------------------------------------------------------
         # Fix 5: Load pretrained weights from timm
         # ---------------------------------------------------------------
-        if pretrained:
+        if pretrained and encoder == 'hybrid':
+            self._load_hybrid_transformer(self.encoder.hybrid_state)
+        elif pretrained:
             self._load_pretrained_resnet()
             self._load_pretrained_vit()
+        if encoder == 'hybrid':
+            self.encoder.hybrid_state = None
+
+    def _load_hybrid_transformer(self, state: dict):
+        """Load the transformer half of the R50+ViT-B/16 hybrid: blocks, final norm, the 1x1 patch
+        projection (as our Linear) and the position embeddings, resized from 14x14 to this input's grid
+        as TransUNet does. The class token is dropped, since TransUNet does not use one."""
+        t = self.transformer
+        if t.embed_dim != 768:
+            print(f"[TransUNet] vit_dim={t.embed_dim} != 768: the hybrid transformer weights do not fit, "
+                  "so the transformer stays randomly initialised.")
+            return
+        mapped = {}
+        n_available = len({k.split('.')[1] for k in state if k.startswith('blocks.')})
+        n_load = min(len(t.layers), n_available)
+        for i in range(n_load):
+            s, d = f'blocks.{i}.', f'layers.{i}.'
+            for n in ('norm1', 'norm2'):
+                mapped[f'{d}{n}.weight'] = state[f'{s}{n}.weight']
+                mapped[f'{d}{n}.bias'] = state[f'{s}{n}.bias']
+            mapped[f'{d}attn.in_proj_weight'] = state[f'{s}attn.qkv.weight']
+            mapped[f'{d}attn.in_proj_bias'] = state[f'{s}attn.qkv.bias']
+            mapped[f'{d}attn.out_proj.weight'] = state[f'{s}attn.proj.weight']
+            mapped[f'{d}attn.out_proj.bias'] = state[f'{s}attn.proj.bias']
+            mapped[f'{d}mlp.0.weight'] = state[f'{s}mlp.fc1.weight']
+            mapped[f'{d}mlp.0.bias'] = state[f'{s}mlp.fc1.bias']
+            mapped[f'{d}mlp.3.weight'] = state[f'{s}mlp.fc2.weight']
+            mapped[f'{d}mlp.3.bias'] = state[f'{s}mlp.fc2.bias']
+        mapped['norm.weight'] = state['norm.weight']
+        mapped['norm.bias'] = state['norm.bias']
+        w = state['patch_embed.proj.weight']
+        mapped['proj.weight'] = w.reshape(w.shape[0], w.shape[1])
+        mapped['proj.bias'] = state['patch_embed.proj.bias']
+        pe = state['pos_embed'][:, 1:]
+        g0 = int(round(pe.shape[1] ** 0.5))
+        g = int(round(t.pos_encoding.pos_embed.shape[1] ** 0.5))
+        pe = pe.reshape(1, g0, g0, -1).permute(0, 3, 1, 2)
+        if g != g0:
+            pe = F.interpolate(pe, size=(g, g), mode='bilinear', align_corners=False)
+        mapped['pos_encoding.pos_embed'] = pe.permute(0, 2, 3, 1).reshape(1, g * g, -1)
+        result = t.load_state_dict(mapped, strict=False)
+        assert not result.unexpected_keys, result.unexpected_keys
+        print(f"[TransUNet] Loaded the R50+ViT-B/16 hybrid: encoder, {n_load} of {len(t.layers)} "
+              f"transformer blocks, patch projection and {g0}x{g0}->{g}x{g} position embeddings.")
+        if result.missing_keys:
+            print(f"[TransUNet]   Randomly initialised: {len(result.missing_keys)} transformer tensors "
+                  "(depth-widened blocks).")
 
     def _init_decoder(self):
         """Initialize decoder weights."""

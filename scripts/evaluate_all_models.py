@@ -209,6 +209,9 @@ def _construct_and_load(model_config: Dict[str, Any], device):
     """
     state = _load_checkpoint_state(model_config['checkpoint'], device)
     kwargs = _build_model_kwargs(model_config)
+    if model_config['name'] == 'transunet' and 'encoder.layer1.0.gn1.weight' in state:
+        # Trained before 2026-11-07 with the pre-activation BiT encoder; newer ones use the R50 hybrid.
+        kwargs['encoder'] = 'bit'
     model = get_model(model_config['name'], **kwargs)
     try:
         model.load_state_dict(state)

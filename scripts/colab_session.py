@@ -222,7 +222,10 @@ _CMAP = np.array([[0, 0, 0], [231, 76, 60], [46, 204, 113], [52, 152, 219]]) / 2
 
 
 def _overlay(ax, image: np.ndarray, mask: np.ndarray, title: str):
-    img = image.squeeze()
+    # nibabel arrays are (x, y); transpose so the apex points up, as a reader
+    # expects an apical view to look.
+    img = image.squeeze().T
+    mask = mask.T
     img = (img - img.min()) / (img.max() - img.min() + 1e-8)
     ax.imshow(img, cmap="gray")
     rgba = np.zeros((*mask.shape, 4))
@@ -259,6 +262,8 @@ def qualitative_grid(models_info, dataset, device, grid_models, out_png):
         _overlay(axes[0][j], s["image"].numpy(), s["mask"].numpy(),
                  f"{g} -- ground truth")
     # Remaining rows: each model's prediction
+    # Display names only for SSM groups: arms of one architecture share a
+    # registry ``name``, so looking up by it returns the same model every time.
     name_to_info = {m["name"]: m for m in models_info}
     name_to_info.update({m["display_name"]: m for m in models_info})
     for r, mname in enumerate(grid_models, start=1):
@@ -431,7 +436,7 @@ def main():
         print(f"\nInjected EF arrays into {eval_json}")
 
     if not args.skip_grid:
-        grid_models = args.grid_models or [m["name"] for m in models_info[:5]]
+        grid_models = args.grid_models or [m["display_name"] for m in models_info[:5]]
         img_size = get_img_size(grid_models[0] if grid_models else "unet_v1")
         transform = get_transforms(split="val", img_size=(img_size, img_size))
         flat = CAMUSDataset(root_dir=args.data_dir, split="test",

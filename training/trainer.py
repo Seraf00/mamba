@@ -471,8 +471,9 @@ class Trainer:
                 total_loss += loss.item()
                 num_batches += 1
                 
-                # Update metrics
-                self.metrics.update(outputs, masks)
+                # Hard labels, so that the "best" checkpoint is chosen on the Dice that is reported.
+                # Passing logits made this a softmax (soft) Dice until 2026-11-07.
+                self.metrics.update(outputs.argmax(dim=1), masks)
         
         avg_loss = total_loss / num_batches
         metrics = self.metrics.compute()

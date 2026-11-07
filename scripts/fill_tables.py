@@ -60,6 +60,7 @@ from __future__ import annotations
 import argparse
 import csv
 import json
+import re
 import sys
 from pathlib import Path
 from typing import Dict, List, Optional, Tuple
@@ -282,6 +283,10 @@ def load_training_summaries(results_root: Path) -> Dict[str, Dict]:
                     out[name] = rec
         return out
 
+    # A failed run has a ledger row but no result. Leaving it in would let the
+    # r4 failure of an arm mask the r4b run that actually finished it.
+    found = {g: {n: r for n, r in rows.items() if not r.get("error")}
+             for g, rows in found.items()}
     return _merge_by_precedence(found, "training")
 
 
@@ -419,7 +424,11 @@ def load_ssm_probe(results_root: Path) -> Dict[Tuple[str, str], Dict]:
     for the measured shared-memory requirement.
     """
     out: Dict[Tuple[str, str], Dict] = {}
+    # Hardware, not training, so the revision tree borrows it from results/
+    # just as load_ef_oracle does.
     p = results_root / "hardware" / "ssm_shared_mem_ada.jsonl"
+    if not p.exists():
+        p = results_root.parent / "results" / "hardware" / "ssm_shared_mem_ada.jsonl"
     if not p.exists():
         return out
     with open(p) as f:
@@ -575,8 +584,15 @@ def _get(r: Dict, *keys, default=None):
 # ---------------------------------------------------------------------------
 
 def gen_p1_t1_main_dice(results: Dict[str, Dict]) -> str:
-    """Mean and per-class Dice for the 9 base architectures, with bootstrap
-    95% CIs on mean Dice (read from ``dice_ci_lower``/``dice_ci_upper``)."""
+    """Mean and per-class Dice for the 9 base architectures, with bootstrap 95% CIs
+    on mean Dice that resample patients, since a patient's four frames are not independent."""
+    import numpy as np
+
+    def _patient_ci(r):
+        x = np.asarray(r["per_sample_dice"], dtype=float).reshape(-1, 4).mean(axis=1)
+        idx = np.random.default_rng(42).integers(0, len(x), size=(10000, len(x)))
+        return tuple(float(v) for v in np.percentile(x[idx].mean(axis=1), [2.5, 97.5]))
+
     rows: List[Tuple] = []
     for key, disp in P1_BASE_DISPLAY.items():
         r = results.get(key)
@@ -585,8 +601,8 @@ def gen_p1_t1_main_dice(results: Dict[str, Dict]) -> str:
         rows.append((
             disp, P1_PARADIGM[key],
             float(_get(r, "dice_mean", default=0)),
-            _get(r, "dice_ci_lower"),
-            _get(r, "dice_ci_upper"),
+            _patient_ci(r)[0],
+            _patient_ci(r)[1],
             float(_get(r, "dice_lv_endocardium", default=0)),
             float(_get(r, "dice_lv_epicardium", default=0)),
             float(_get(r, "dice_left_atrium", default=0)),
@@ -693,13 +709,14 @@ def _wrap_table_p1_t2(body: str) -> str:
         "resolution using per-sample NIfTI pixel spacing. The per-class columns show\n"
         "that overlap and distance disagree about which structure is hardest: the\n"
         "epicardium has the lowest Dice for all nine architectures\n"
-        "(Table~\\ref{tab:main}), yet the largest HD95 for only two of them --- for\n"
-        "five the worst boundary is the left atrium. A per-class overlap summary and\n"
+        "(Table~\\ref{tab:main}), yet the largest HD95 for only four of them --- for\n"
+        "the other five the worst boundary is the left atrium. A per-class overlap summary and\n"
         "a per-class distance summary are therefore not interchangeable. Best per\n"
         "column in \\textbf{bold}.}\n"
         "\\label{tab:boundary}\n"
         "\\small\n"
         "\\setlength{\\tabcolsep}{5pt}\n"
+        "\\resizebox{\\textwidth}{!}{%\n"
         "\\begin{tabular}{l cccc cccc}\n"
         "\\toprule\n"
         "\\multirow{2}{*}{Architecture} & \\multicolumn{4}{c}{HD95 (mm)} &"
@@ -710,7 +727,7 @@ def _wrap_table_p1_t2(body: str) -> str:
         "\\midrule\n"
         f"{body}\n"
         "\\bottomrule\n"
-        "\\end{tabular}\n"
+        "\\end{tabular}}\n"
         "\\end{table*}\n"
     )
 
@@ -881,7 +898,7 @@ def gen_p1_t4_ef(results: Dict[str, Dict],
         "Bias and the 95\\% limits of agreement (LoA) are the Bland--Altman\n"
         "statistics over the 50 test patients. The oracle row applies the identical\n"
         "pipeline to the ground-truth masks, which checks the pipeline itself. Best\n"
-        "per column in \\textbf{bold}.}\n"
+        "per column in \\textbf{bold}. MAE, bias and LoA are in percentage points of EF.}\n"
         "\\label{tab:ef}\n"
         "\\small\n"
         "\\setlength{\\tabcolsep}{6pt}\n"
@@ -943,7 +960,7 @@ def gen_p1_t5_quality(results_root: Path) -> Optional[str]:
         "%==============================================================================\n"
         "\\begin{table}[t]\n\\centering\n"
         "\\caption{Mean Dice on the CAMUS test split stratified by the\n"
-        "expert-assigned image-quality grade (" + ncap + " test frames). Every\n"
+        "expert-assigned image-quality grade of each view (" + ncap + " test frames). Every\n"
         "architecture degrades monotonically from Good to Poor; the top-tier\n"
         "models remain above $0.88$ even on Poor-quality images. Best per column\n"
         "in \\textbf{bold}.}\n"
@@ -980,9 +997,11 @@ def gen_p1_t6_efficiency(results: Dict[str, Dict], bench: Dict[str, Dict]) -> st
         "%==============================================================================\n"
         "\\begin{table}[t]\n"
         "\\centering\n"
-        "\\caption{Efficiency profile on a single NVIDIA L4 GPU. Latency is the mean\n"
-        "over 100 forward passes after 10 warmup at batch 1, FP16, $256\\times 256$\n"
-        "(or $224\\times 224$ for Swin-UNet).}\n"
+        "\\caption{Efficiency profile on one NVIDIA RTX PRO 6000 Blackwell GPU, measured before the\n"
+        "retraining; the architectures and their parameter counts did not change. Latency is the mean\n"
+        "over 100 forward passes after 10 warm-up passes at batch 1, in full precision on a\n"
+        "$256\\times 256$ input for every architecture, including Swin-UNet. Peak memory is one forward\n"
+        "pass without gradients. FLOPs are as counted by fvcore.}\n"
         "\\label{tab:efficiency}\n"
         "\\small\n"
         "\\setlength{\\tabcolsep}{4pt}\n"
@@ -995,6 +1014,24 @@ def gen_p1_t6_efficiency(results: Dict[str, Dict], bench: Dict[str, Dict]) -> st
         "\\end{tabular}\n"
         "\\end{table}\n"
     )
+
+
+def _patient_means(arr):
+    """Aggregate 200 frames to 50 patient means.
+
+    The 200 test frames are 50 patients x 2 views x 2 phases, ordered
+    patient-major in blocks of four (verified against the dataset's own
+    iteration order). Testing over frames treats four measurements of the
+    same heart as independent, which inflates n fourfold and makes tiny
+    differences significant. The patient is the inferential unit here, so
+    that is what the shipped p-values use.
+    """
+    import numpy as np
+
+    a = np.asarray(arr, dtype=float)
+    if a.size % 4:
+        return a
+    return a.reshape(-1, 4).mean(axis=1)
 
 
 def gen_p1_t7_wilcoxon(results: Dict[str, Dict],
@@ -1016,21 +1053,7 @@ def gen_p1_t7_wilcoxon(results: Dict[str, Dict],
     n = len(keys)
     pairs = n * (n - 1) // 2
 
-    def patient_means(arr):
-        """Aggregate 200 frames to 50 patient means.
-
-        The 200 test frames are 50 patients x 2 views x 2 phases, ordered
-        patient-major in blocks of four (verified against the dataset's own
-        iteration order). Testing over frames treats four measurements of the
-        same heart as independent, which inflates n fourfold and makes tiny
-        differences significant. The patient is the inferential unit here, so
-        that is what the shipped p-values use.
-        """
-        a = np.asarray(arr, dtype=float)
-        if a.size % 4:
-            return a
-        return a.reshape(-1, 4).mean(axis=1)
-
+    patient_means = _patient_means
     pvals = {}
     pvals_frame = {}
     for i, a in enumerate(keys):
@@ -1123,6 +1146,8 @@ def _classify(name: str) -> Tuple[str, str]:
     table T7, not the main results leaderboard.
     """
     n = name.lower()
+    if "_pos-" in n:
+        return ("Position ablation (see T11)", "position")
     if n.endswith("_wide"):
         return ("Parameter-matched widened (see T7)", "wide")
     if n.endswith("_vmamba"):
@@ -1134,17 +1159,24 @@ def _classify(name: str) -> Tuple[str, str]:
     return ("Base architectures (no SSM)", "base")
 
 
-def gen_p2_t2_leaderboard(results: Dict[str, Dict]) -> str:
+def _is_bf16(train: Dict[str, Dict], name: str) -> bool:
+    return (train.get(name) or {}).get("amp_dtype") == "bfloat16"
+
+
+def gen_p2_t2_leaderboard(results: Dict[str, Dict],
+                          train: Optional[Dict[str, Dict]] = None) -> str:
     """Full leaderboard for all trained configurations grouped by SSM."""
+    train = train or {}
     # group by SSM variant
     groups: Dict[str, List[Tuple[str, Dict]]] = {
         "base": [], "mamba": [], "mamba2": [], "vmamba": [],
     }
     for name, r in results.items():
         _, variant = _classify(name)
-        # drop param-matched _wide baselines from the leaderboard (they are
-        # reported only in T7), and skip anything without a Dice number
-        if variant == "wide" or r.get("dice_mean") is None:
+        # drop param-matched _wide baselines and the position arms from the
+        # leaderboard (they are reported only in T7 and T11), and skip anything
+        # without a Dice number
+        if variant in ("wide", "position") or r.get("dice_mean") is None:
             continue
         groups[variant].append((name, r))
 
@@ -1204,6 +1236,8 @@ def gen_p2_t2_leaderboard(results: Dict[str, Dict]) -> str:
             params = r.get("params_M", "")
             params_s = f"{params:>5.1f}" if isinstance(params, (int, float)) else "  ---"
             display = P2_BASE_DISPLAY.get(name, name) if key == "base" else _texttt(name)
+            if _is_bf16(train, name):
+                display += "$^{\\dag}$"
             d_c   = cell(d, dice_b, dice_2, ".4f", "max")
             hd_c  = cell(hd, hd_b, hd_2, ".2f", "min")
             ef_c  = cell(mae, efm_b, efm_2, ".2f", "min")
@@ -1216,10 +1250,13 @@ def gen_p2_t2_leaderboard(results: Dict[str, Dict]) -> str:
         "%==============================================================================\n"
         "\\begin{table*}[t]\n"
         "\\centering\n"
-        "\\caption{CAMUS test-set results for all successfully trained configurations.\n"
+        "\\caption{CAMUS test-set results for all successfully trained configurations,\n"
+        "each trained for $100$ epochs at batch $8$ without early stopping.\n"
         "\\textbf{Dice} is the mean of LV-endo, LV-epi and LA. \\textbf{HD95} is in\n"
         "millimetres using per-sample NIfTI pixel spacing. Best per metric in\n"
-        "\\textbf{bold}, second-best \\underline{underlined}.}\n"
+        "\\textbf{bold}, second-best \\underline{underlined}. $^{\\dag}$Trained in\n"
+        "bfloat16 because its FP16 run diverged; in paired runs bfloat16 costs\n"
+        "$0.012$--$0.021$ validation Dice, so these rows are not like-for-like.}\n"
         "\\label{tab:main}\n"
         "\\small\n"
         "\\setlength{\\tabcolsep}{4pt}\n"
@@ -1322,7 +1359,7 @@ ARCH_DESC: Dict[str, Dict[str, str]] = {
     "deeplab_v3":         dict(paradigm="Pure CNN", disp="DeepLabV3+",
                                enc="ResNet-50", dec="ASPP + light dec.", pre="ImageNet-1k"),
     "nnunet":             dict(paradigm="Pure CNN", disp="nnU-Net",
-                               enc="auto-configured", dec="deep-supervision", pre="---"),
+                               enc="5-stage conv", dec="deep-supervision", pre="---"),
     "dense_context_unet": dict(paradigm="Pure CNN", disp="DenseContextU-Net",
                                enc="dense + context", dec="dense decoder", pre="---"),
     "fpn":                dict(paradigm="Pure CNN", disp="FPN-UNet",
@@ -1399,6 +1436,7 @@ def gen_p1_t0_archs(train: Dict[str, Dict]) -> str:
         "\\label{tab:archs}\n"
         "\\small\n"
         "\\setlength{\\tabcolsep}{4pt}\n"
+        "\\resizebox{\\textwidth}{!}{%\n"
         "\\begin{tabular}{llllll}\n"
         "\\toprule\n"
         "Paradigm           & Architecture       & Encoder              & "
@@ -1406,7 +1444,7 @@ def gen_p1_t0_archs(train: Dict[str, Dict]) -> str:
         "\\midrule\n"
         f"{chr(10).join(body)}\n"
         "\\bottomrule\n"
-        "\\end{tabular}\n"
+        "\\end{tabular}}\n"
         "\\end{table*}\n"
     )
 
@@ -1549,109 +1587,97 @@ def gen_p2_t10_shared_mem(probe: Dict[Tuple[str, str], Dict]) -> str:
     )
 
 
-def gen_p2_t6_failures(
-    results: Dict[str, Dict],
-    train: Optional[Dict[str, Dict]] = None,
-    ef_native: Optional[Dict[str, Dict]] = None,
-) -> str:
-    """1D Mamba/S6 divergence and its recovery under VMamba's SS2D scan.
+def _group_row(results_root: Path, group: str, name: str) -> Optional[Dict]:
+    """Dice, HD95 and EF for ``name`` in one group, unmerged."""
+    r = load_group_results(results_root, group).get(name)
+    if not r or r.get("dice_mean") is None:
+        return None
+    try:
+        with open(results_root / group / "baseline_ef_native.json") as f:
+            ef = json.load(f).get(name) or {}
+    except (OSError, json.JSONDecodeError):
+        ef = {}
+    return {"dice": r["dice_mean"], "hd95": r.get("hd95_mean"), "ef": ef.get("ef_mae")}
 
-    Previously hand-written, which is how it came to be quoting HD95 at the
-    pre-fix convention (values roughly 2.2-2.5x low) while every other table
-    had moved to native millimetres. Everything here now reads the same
-    artefacts as the rest of the file.
 
-    The Epochs column exists because the two collapsed 1D configurations are
-    also the two shortest runs in their session, so "the 1D scan diverged"
-    and "training stopped early" are not yet separable from the leaderboard
-    alone. Printing the budget lets the reader see that, and answers the
-    referees' request to distinguish not-attempted / failed / collapsed.
+def _divergence_epoch(results_root: Path, group: str, name: str) -> Optional[int]:
+    """The epoch a run went non-finite at, from the group's ledger."""
+    try:
+        with open(results_root / group / "all_results.json") as f:
+            rows = json.load(f)
+    except (OSError, json.JSONDecodeError):
+        return None
+    for rec in rows:
+        if rec.get("display_name") == name:
+            m = re.search(r"non-finite loss at epoch (\d+)", str(rec.get("error") or ""))
+            return int(m.group(1)) if m else None
+    return None
+
+
+def gen_p2_t6_failures(results_root: Path) -> str:
+    """Scan order and precision on the architectures with little 2D mixing.
+
+    The pre-revision version of this table showed two 1D arms "collapsing" to
+    Dice 0.50 and 0.09. Those were early-stopping casualties: trained to the
+    full schedule, both reach a usable result in bfloat16, and three arms
+    instead diverge outright in FP16. Comparing scan orders therefore needs both
+    precisions side by side, because a run in one against a run in the other
+    mixes the two effects. TransUNet is the control: it finishes in both.
     """
-    train = train or {}
-    ef_native = ef_native or {}
-
-    # (label, model key, base-model key for the EF/native lookup)
-    families: List[Tuple[str, List[Tuple[str, str]]]] = [
-        ("Swin-UNet family (windowed attention encoder)", [
-            ("Swin-UNet (base, no SSM)", "swin_unet"),
+    fp, bf = "r4_ssm_batch8", "r4b_ssm_bf16"
+    families = [
+        ("Swin-UNet (windowed attention encoder)", [
             (_texttt("mamba_swin_unet_mamba") + " (1D)", "mamba_swin_unet_mamba"),
             (_texttt("mamba_swin_unet_vmamba") + " (SS2D)", "mamba_swin_unet_vmamba"),
         ]),
-        ("Pure-Mamba-UNet family (no convolutional path)", [
+        ("Pure-Mamba-UNet (no convolutional path)", [
             (_texttt("pure_mamba_unet_mamba") + " (1D)", "pure_mamba_unet_mamba"),
             (_texttt("pure_mamba_unet_vmamba") + " (SS2D)", "pure_mamba_unet_vmamba"),
         ]),
+        ("TransUNet (control: finishes in both)", [
+            (_texttt("mamba_transunet_mamba") + " (1D)", "mamba_transunet_mamba"),
+            (_texttt("mamba_transunet_vmamba") + " (SS2D)", "mamba_transunet_vmamba"),
+        ]),
     ]
 
-    any_ef_missing = False
-    partial: List[Tuple[str, int]] = []
-    body: List[str] = []
-    for fam_label, rows in families:
-        body.append(f"\\multicolumn{{5}}{{l}}{{\\emph{{{fam_label}}}}} \\\\")
-        body.append("\\midrule")
-        for label, key in rows:
-            r = results.get(key, {})
-            t = train.get(key, {})
-            dice = _fmt(r.get("dice_mean"), ".4f")
-            hd95 = _fmt(r.get("hd95_mean"), ".2f")
-            ep = t.get("epochs_trained")
-            ep_s = f"{ep:d}" if isinstance(ep, int) else "{---}"
-            # Same partial-cohort rule as apply_native_ef: EF needs all four of
-            # a patient's frames, so a model that emits an empty LV mask drops
-            # that patient entirely and its mean is over a different cohort.
-            _ef = ef_native.get(key) or {}
-            mae = None if _ef.get("n_skipped") else _ef.get("ef_mae")
-            n_skipped = _ef.get("n_skipped") or 0
-            if mae is None:
-                any_ef_missing = True
-                if n_skipped:
-                    partial.append((label, n_skipped))
-                mae_s = "{---}"
-            else:
-                mae_s = _fmt(mae, ".2f")
-            body.append(f"{label:<46} & {ep_s:>4} & {dice} & {hd95} & {mae_s} \\\\")
-        body.append("\\midrule")
-    if body and body[-1] == "\\midrule":
-        body.pop()
+    def cells(group, name):
+        row = _group_row(results_root, group, name)
+        if row:
+            return (f"{_fmt(row['dice'], '.4f')} & {_fmt(row['hd95'], '.2f')} & "
+                    f"{_fmt(row['ef'], '.2f')}")
+        ep = _divergence_epoch(results_root, group, name)
+        text = f"diverged at epoch {ep}" if ep else "not run"
+        return f"\\multicolumn{{3}}{{c}}{{{text}}}"
 
-    ef_note = ""
-    if partial:
-        kept = 50 - partial[0][1]
-        ef_note = (
-            "\nEF is computed at native resolution with the official CAMUS biplane\n"
-            "implementation. It is omitted where a configuration emits an empty\n"
-            "left-ventricular mask on any frame: Simpson's method needs all four of\n"
-            "a patient's frames, so those patients drop out and the mean is no longer\n"
-            f"over the same cohort. The collapsed 1D run is scored over {kept} of the\n"
-            "50 test patients, which is not comparable to the other rows."
-        )
-    elif any_ef_missing:
-        ef_note = (
-            "\nEF is reported only where a native-resolution measurement exists in\n"
-            "\\texttt{results/yolo/baseline\\_ef\\_native.json}."
-        )
+    body: List[str] = []
+    for fam, rows in families:
+        body.append(f"\\multicolumn{{7}}{{l}}{{\\emph{{{fam}}}}} \\\\")
+        for label, key in rows:
+            body.append(f"{label} & {cells(fp, key)} & {cells(bf, key)} \\\\")
+        body.append("\\midrule")
+    body.pop()
 
     return (
         "%==============================================================================\n"
-        "% Paper 2 / T6 - 1D Mamba divergence and VMamba recovery (auto-generated)\n"
-        "%   Dice, HD95  <- results/<group>/evaluation/evaluation_results.json\n"
-        "%   Epochs      <- results/<group>/all_results.json\n"
-        "%   EF MAE      <- results/yolo/baseline_ef_native.json\n"
+        "% Paper 2 / T6 - scan order at both precisions (auto-generated)\n"
+        "%   <- r4_ssm_batch8 and r4b_ssm_bf16: evaluation_results.json,\n"
+        "%      baseline_ef_native.json, all_results.json\n"
         "%==============================================================================\n"
         "\\begin{table*}[t]\n"
         "\\centering\n"
-        "\\caption{The two configurations where 1D Mamba/S6 diverged, and their\n"
-        "recovery under VMamba's 4-directional SS2D scan. The base CNN counterpart\n"
-        "is shown for reference where applicable. Epochs is the number actually\n"
-        "trained against a 100-epoch budget with early-stopping patience 20, so a\n"
-        "short run and a degenerate result can be told apart."
-        f"{ef_note}}}\n"
+        "\\caption{Scan order at both training precisions. All runs had the same\n"
+        "$100$-epoch budget at batch $8$ without early stopping; a diverged run went\n"
+        "non-finite and was stopped by the divergence guard before any checkpoint was\n"
+        "written. Compare scan orders within a precision column, since bfloat16 itself\n"
+        "costs accuracy (TransUNet rows).}\n"
         "\\label{tab:failures}\n"
         "\\small\n"
         "\\setlength{\\tabcolsep}{4pt}\n"
-        "\\begin{tabular}{l c c c c}\n"
+        "\\begin{tabular}{l c c c c c c}\n"
         "\\toprule\n"
-        "Configuration & {Epochs} & {Dice} & {HD95 (mm)} & {EF MAE (\\%)} \\\\\n"
+        "& \\multicolumn{3}{c}{FP16} & \\multicolumn{3}{c}{bfloat16} \\\\\n"
+        "\\cmidrule(lr){2-4} \\cmidrule(lr){5-7}\n"
+        "Configuration & {Dice} & {HD95 (mm)} & {EF MAE (\\%)} & {Dice} & {HD95 (mm)} & {EF MAE (\\%)} \\\\\n"
         "\\midrule\n"
         f"{chr(10).join(body)}\n"
         "\\bottomrule\n"
@@ -1666,7 +1692,7 @@ def gen_p2_t8_efficiency(bench: Dict[str, Dict], results: Dict[str, Dict],
     # Sort all models by Dice, excluding param-matched _wide baselines
     ranked = sorted(((n, r) for n, r in results.items()
                      if r.get("dice_mean", 0) > 0.5
-                     and _classify(n)[1] != "wide"),
+                     and _classify(n)[1] not in ("wide", "position")),
                     key=lambda x: -x[1]["dice_mean"])[:top_n]
     body = []
     for name, r in ranked:
@@ -1700,109 +1726,67 @@ def gen_p2_t8_efficiency(bench: Dict[str, Dict], results: Dict[str, Dict],
 
 # Pairs for the param-matched table (Paper 2 / T7)
 PARAMM_PAIRS = [
-    # (base_key, wide_key, mamba_key, base_label, wide_label, mamba_label)
-    ("unet_v1",           "unet_v1_wide",           "mamba_unet_v1_mamba",
-     "UNet-V1 (base, $b_f{=}64$)",
-     "UNet-V1\\textsubscript{wide} (param-matched)",
-     "mamba_unet_v1_mamba"),
-    ("unet_v2",           "unet_v2_wide",           "mamba_unet_v2_mamba",
-     "UNet-V2 (base, $b_f{=}64$)",
-     "UNet-V2\\textsubscript{wide} (param-matched)",
-     "mamba_unet_v2_mamba"),
-    ("unet_resnet",       "unet_resnet_wide",       "mamba_unet_resnet_mamba2",
-     "UNet-ResNet (ResNet-34)",
-     "UNet-ResNet\\textsubscript{wide} (closest backbone)",
-     "mamba_unet_resnet_mamba2"),
-    ("deeplab_v3",        "deeplab_v3_wide",        "mamba_deeplab_mamba2",
-     "DeepLabV3+ (ResNet-50)",
-     "DeepLabV3+\\textsubscript{wide} (closest backbone)",
-     "mamba_deeplab_mamba2"),
-    ("nnunet",            "nnunet_wide",            "mamba_nnunet_mamba2",
-     "nnU-Net (base, $b_f{=}32$)",
-     "nnU-Net\\textsubscript{wide} (closest)",
-     "mamba_nnunet_mamba2"),
-    ("dense_context_unet","dense_context_unet_wide","mamba_dense_context_unet_mamba",
-     "DenseContextU-Net (base)",
-     "DenseContextU-Net\\textsubscript{wide} (param-matched)",
-     "mamba_dense_context_unet_mamba"),
+    # (base_key, wide_key or None, ssm_key, base_label, wide_label)
+    ("unet_v1", "unet_v1_wide", "mamba_unet_v1_mamba", "UNet-V1 (base)",
+     "UNet-V1\\textsubscript{wide}"),
+    ("unet_v2", "unet_v2_wide", "mamba_unet_v2_mamba", "UNet-V2 (base)",
+     "UNet-V2\\textsubscript{wide}"),
+    ("dense_context_unet", "dense_context_unet_wide", "mamba_dense_context_unet_mamba",
+     "DenseContextU-Net (base)", "DenseContextU-Net\\textsubscript{wide}"),
+    ("fpn", "fpn_wide", "mamba_fpn_mamba", "FPN-UNet (base)",
+     "FPN-UNet\\textsubscript{wide}"),
+    ("transunet", "transunet_wide", "mamba_transunet_mamba", "TransUNet (base)",
+     "TransUNet\\textsubscript{wide}"),
+    ("swin_unet", "swin_unet_wide", "mamba_swin_unet_mamba", "Swin-UNet (base)",
+     "Swin-UNet\\textsubscript{wide} (depth)"),
+    # The SSM adds at most 10% here, so the base model already is the control.
+    ("unet_resnet", None, "mamba_unet_resnet_mamba", "UNet-ResNet (base)", ""),
+    ("deeplab_v3", None, "mamba_deeplab_mamba", "DeepLabV3+ (base)", ""),
+    ("nnunet", None, "mamba_nnunet_mamba", "nnU-Net (base)", ""),
 ]
 
 
 def gen_p2_t7_param_matched(results: Dict[str, Dict],
-                            pm_results: Optional[Dict[str, Dict]] = None) -> str:
-    # For a clean within-session comparison, read the base AND wide rows from
-    # the param_matched session (pm_results); the Mamba row comes from the
-    # canonical session (results). Falls back to canonical if pm is absent.
-    pm = pm_results or {}
+                            train: Optional[Dict[str, Dict]] = None) -> str:
+    train = train or {}
     body = []
-    for base_k, wide_k, mamba_k, base_label, wide_label, mamba_label in PARAMM_PAIRS:
-        sources = [
-            (base_k, base_label, pm.get(base_k) or results.get(base_k)),
-            (wide_k, wide_label, pm.get(wide_k) or results.get(wide_k)),
-            (mamba_k, mamba_label, results.get(mamba_k)),
-        ]
-        for k, lbl, r in sources:
-            if not r:
-                body.append(f"{lbl:<60} & {{---}} & {{---}} & {{---}} & {{---}} \\\\")
-                continue
-            params = float(_get(r, "params_M", default=0))
-            d  = _get(r, "dice_mean")
-            hd = _get(r, "hd95_mean")
+    for base_k, wide_k, ssm_k, base_label, wide_label in PARAMM_PAIRS:
+        rows = [(base_k, base_label)]
+        if wide_k:
+            rows.append((wide_k, wide_label))
+        rows.append((ssm_k, _texttt(ssm_k)))
+        for k, label in rows:
+            r = results.get(k) or {}
+            params = _get(r, "params_M", default=None)
+            prec = "bf16" if _is_bf16(train, k) else "FP16"
             mae = (r.get("ef_metrics") or {}).get("ef_mae")
-            disp = lbl if k.endswith("_wide") or "(base" in lbl or "(closest" in lbl else _texttt(k)
-            # A row carrying ``_retrained`` was NOT produced in the original
-            # param-matched session, so its comparison against the base row in
-            # the same block is cross-session. Training variance across sessions
-            # is worth several Dice points (see load_all_results), which is the
-            # same magnitude as the effect this table measures -- so the row is
-            # marked and the caption says what the mark means.
-            if r.get("_retrained"):
-                disp = disp + "$^{\\dag}$"
             body.append(
-                f"{disp:<60} & {params:>5.1f} & {_fmt(d,'.4f')} & {_fmt(hd,'.2f')} & {_fmt(mae,'.2f')} \\\\"
+                f"{label:<46} & {_fmt(params, '.1f')} & {prec} & "
+                f"{_fmt(_get(r, 'dice_mean'), '.4f')} & {_fmt(_get(r, 'hd95_mean'), '.2f')} & "
+                f"{_fmt(mae, '.2f')} \\\\"
             )
         body.append("\\midrule")
-
-    if body and body[-1] == "\\midrule":
-        body = body[:-1]
-
-    # Explain only the notations the table actually uses, so the caption never
-    # describes a situation that no longer exists.
-    joined_body = "\n".join(body)
-    missing_note = (
-        " Entries shown as --- could not be evaluated under the"
-        " native-resolution boundary protocol because the corresponding"
-        " checkpoint is no longer available; a pair whose widened control is"
-        " missing does not support a conclusion about the value of the SSM"
-        " block, and is reported only for completeness."
-        if "{---}" in joined_body else ""
-    )
-    retrain_note = (
-        " $^{\\dag}$Retrained separately from the original param-matched"
-        " session under the same recipe and seed after the original"
-        " checkpoint was lost; the reproduction agrees with the original"
-        " session to $0.0003$ Dice, but the comparison with its base row is"
-        " nonetheless cross-session."
-        if "\\dag" in joined_body else ""
-    )
+    body.pop()
 
     return (
         "%==============================================================================\n"
-        "% Paper 2 / T7 — Param-matched (auto-generated)\n"
+        "% Paper 2 / T7 -- Param-matched (auto-generated)\n"
         "%==============================================================================\n"
         "\\begin{table*}[t]\n"
         "\\centering\n"
-        "\\caption{Parameter-matched comparison. The base and widened rows are\n"
-        "trained in the same dedicated session so their comparison is within-session;\n"
-        "the Mamba row is from the main session. Swin-UNet and TransUNet are excluded\n"
-        "as their capacity is tied to fixed pretrained encoders."
-        f"{missing_note}{retrain_note}}}\n"
+        "\\caption{Parameter-matched comparison, each block a base model, its widened\n"
+        "control, and its Mamba/S6 arm. All runs are $100$ epochs at batch $8$. For\n"
+        "UNet-ResNet, DeepLabV3+ and nnU-Net the SSM adds at most $10\\%$ of parameters,\n"
+        "so the base model already is the control. Swin-UNet is widened by depth because\n"
+        "its width is tied to the pretrained encoder. Precision differs within the\n"
+        "DenseContextU-Net, FPN-UNet and Swin-UNet blocks, whose FP16 runs diverged, and\n"
+        "bfloat16 costs $0.012$--$0.021$ validation Dice in paired runs.}\n"
         "\\label{tab:parammatch}\n"
         "\\small\n"
         "\\setlength{\\tabcolsep}{4pt}\n"
-        "\\begin{tabular}{lr c c c}\n"
+        "\\begin{tabular}{l r c c c c}\n"
         "\\toprule\n"
-        "Configuration & Params (M) & {Dice} & {HD95 (mm)} & {EF MAE (\\%)} \\\\\n"
+        "Configuration & {Params (M)} & {Precision} & {Dice} & {HD95 (mm)} & {EF MAE (\\%)} \\\\\n"
         "\\midrule\n"
         f"{chr(10).join(body)}\n"
         "\\bottomrule\n"
@@ -1879,7 +1863,7 @@ def gen_p2_t4_edes(results: Dict[str, Dict]) -> str:
 
 
 def gen_p2_t9_wilcoxon(results: Dict[str, Dict]) -> str:
-    """Wilcoxon corrected-p among the top-10 configs (computed from per-sample Dice)."""
+    """Patient-level Wilcoxon among the top-10 SSM configs and nnU-Net."""
     try:
         import numpy as np
         from scipy import stats
@@ -1887,44 +1871,157 @@ def gen_p2_t9_wilcoxon(results: Dict[str, Dict]) -> str:
         return "% T9 needs scipy; install and re-run fill_tables.py\n"
     rows = [(n, r) for n, r in _top_configs(results, 10)
             if r.get("per_sample_dice")]
+    if results.get("nnunet", {}).get("per_sample_dice"):
+        rows.append(("nnunet", results["nnunet"]))
     if len(rows) < 3:
         return "% T9: insufficient per-sample Dice\n"
-    n_common = min(len(r["per_sample_dice"]) for _, r in rows)
     names = [n for n, _ in rows]
-    arrs = {n: np.asarray(r["per_sample_dice"][:n_common]) for n, r in rows}
+    arrs = {n: _patient_means(r["per_sample_dice"]) for n, r in rows}
+    frames = {n: np.asarray(r["per_sample_dice"], dtype=float) for n, r in rows}
     pairs = len(names) * (len(names) - 1) // 2
     sig = []
+    n_frame_sig = 0
     for i in range(len(names)):
         for j in range(i + 1, len(names)):
             a, b = names[i], names[j]
             try:
                 _, p = stats.wilcoxon(arrs[a], arrs[b])
+                _, pf = stats.wilcoxon(frames[a], frames[b])
             except ValueError:
-                p = 1.0
+                p = pf = 1.0
+            n_frame_sig += min(1.0, pf * pairs) < 0.05
             pc = min(1.0, p * pairs)
             if pc < 0.05:
                 d = float(arrs[a].mean() - arrs[b].mean())
                 sig.append((a, b, pc, d))
     sig.sort(key=lambda x: x[2])
+    show = lambda n: P2_BASE_DISPLAY.get(n, _texttt(n))
     body = []
-    for a, b, pc, d in sig[:18]:
-        body.append(f"{_texttt(a)} vs.\\ {_texttt(b)} & {pc:.1e} & {d:+.4f} \\\\")
+    for a, b, pc, d in sig:
+        body.append(f"{show(a)} vs.\\ {show(b)} & {pc:.1e} & {d:+.4f} \\\\")
     if not body:
         body = ["\\multicolumn{3}{l}{No pairs significant at $p<0.05$ after Bonferroni.} \\\\"]
     return (
         "%==============================================================================\n"
-        "% Paper 2 / T9 -- Wilcoxon among top-10 (auto-generated)\n"
+        "% Paper 2 / T9 -- Wilcoxon among top-10 and nnU-Net (auto-generated)\n"
         "%==============================================================================\n"
-        "\\begin{table}[t]\n\\centering\n"
-        "\\caption{Statistically significant pairwise differences among the top-10\n"
-        "configurations (Wilcoxon signed-rank on per-sample Dice, Bonferroni-corrected\n"
-        f"over $\\binom{{10}}{{2}}={pairs}$ pairs). $\\Delta$ is the mean per-sample\n"
-        "Dice difference. Pairs not shown are not significant.}\n"
+        "\\begin{table*}[t]\n\\centering\n"
+        "\\caption{Significant pairwise differences among the top-10 SSM configurations\n"
+        "and nnU-Net (Wilcoxon signed-rank over the $50$ patients, each the mean of its\n"
+        f"four frames, Bonferroni-corrected over $\\binom{{{len(names)}}}{{2}}={pairs}$\n"
+        "pairs). $\\Delta$ is the mean per-patient Dice difference. Pairs not shown are\n"
+        f"not significant. {len(sig)} pairs reach significance here against\n"
+        f"{n_frame_sig} if the $200$ frames are treated as independent.}}\n"
         "\\label{tab:wilcoxon}\n\\small\n\\setlength{\\tabcolsep}{5pt}\n"
         "\\begin{tabular}{l c c}\n\\toprule\n"
         "Pair & Corrected $p$ & $\\Delta$ Dice \\\\\n\\midrule\n"
         f"{chr(10).join(body)}\n"
-        "\\bottomrule\n\\end{tabular}\n\\end{table}\n"
+        "\\bottomrule\n\\end{tabular}\n\\end{table*}\n"
+    )
+
+
+# Position columns of T11, with the models that have each one recorded in
+# POSITION_SETS (scripts/train_all_models.py).
+_T11_POSITIONS = [("encoder", "E"), ("skip", "S"), ("bottleneck", "B"),
+                  ("decoder", "D"), ("neck", "N")]
+_T11_MODELS = [("mamba_unet_v1", "UNet-V1"), ("mamba_unet_v2", "UNet-V2"),
+               ("mamba_unet_resnet", "UNet-ResNet"), ("mamba_nnunet", "nnU-Net"),
+               ("mamba_transunet", "TransUNet"), ("mamba_deeplab", "DeepLabV3+"),
+               ("mamba_fpn", "FPN-UNet"), ("mamba_dense_context_unet", "DenseContextU-Net"),
+               ("mamba_swin_unet", "Swin-UNet")]
+
+
+def seed_floor(results_root: Path) -> float:
+    """Largest test Dice range across seeds of one architecture (R1 + R2)."""
+    per: Dict[str, List[float]] = {}
+    for g in ("r1_canonical", "r2_seed1", "r2_seed2"):
+        for k, r in load_group_results(results_root, g).items():
+            if isinstance(r, dict) and r.get("dice_mean") is not None:
+                per.setdefault(k, []).append(r["dice_mean"])
+    spans = [max(v) - min(v) for v in per.values() if len(v) > 1]
+    return max(spans) if spans else 0.0
+
+
+def gen_p2_t11_position(results_root: Path, results: Dict[str, Dict],
+                        train: Dict[str, Dict]) -> str:
+    """Dice change from turning on one SSM position, against the all-off arm.
+
+    Every arm is compared with its own all-off sibling, which has the model's
+    plumbing but no SSM block. That is not the plain base model: for several
+    architectures its parameter count differs, so base-model rows would mix
+    the position effect with an architecture change.
+
+    Swin-UNet comes from the two bfloat16 replicates, because its FP16 grid is
+    incomplete and mixes precisions; the rest come from r5, marked where a cell
+    is bfloat16.
+    """
+    r5 = load_group_results(results_root, "r5_position")
+    repl = [load_group_results(results_root, "r5b_position_bf16"),
+            load_group_results(results_root, "r6_swin_replicate_bf16")]
+    floor = seed_floor(results_root)
+
+    def value(arch, var, pos):
+        name = f"{arch}_{var}_pos-{pos}"
+        if arch == "mamba_swin_unet":
+            vals = [g[name]["dice_mean"] for g in repl if name in g]
+            return (float(sum(vals) / len(vals)), False) if vals else (None, False)
+        r = r5.get(name)
+        if not r:
+            return None, False
+        return r["dice_mean"], _is_bf16(train, name)
+
+    def delta(v, none, dag=False):
+        if v is None or none is None:
+            return "{--}"
+        d = v - none
+        s = f"{d:+.4f}" if abs(d) >= 0.00005 else "0.0000"
+        if abs(d) > floor:
+            s = _bold(s)
+        return s + ("$^{\\dag}$" if dag else "")
+
+    body: List[str] = []
+    for arch, label in _T11_MODELS:
+        for var, vlabel in (("mamba", "S6"), ("vmamba", "SS2D")):
+            none, _ = value(arch, var, "none")
+            if none is None:
+                continue
+            cells = []
+            for pos, _short in _T11_POSITIONS:
+                v, dag = value(arch, var, pos)
+                cells.append(delta(v, none, dag))
+            full = (results.get(f"{arch}_{var}") or {}).get("dice_mean")
+            shown = label if arch != "mamba_swin_unet" else label + "$^{\\ddag}$"
+            body.append(f"{shown} & {vlabel} & {none:.4f} & " + " & ".join(cells)
+                        + f" & {delta(full, none)} \\\\")
+
+    return (
+        "%==============================================================================\n"
+        "% Paper 2 / T11 -- position ablation (auto-generated)\n"
+        "%   <- r5_position; Swin-UNet <- r5b_position_bf16, r6_swin_replicate_bf16\n"
+        "%   All-on column <- the merged SSM arm\n"
+        "%==============================================================================\n"
+        "\\begin{table*}[t]\n"
+        "\\centering\n"
+        "\\caption{Dice change from enabling one SSM position, against the same model\n"
+        "with every position off. E, S, B, D and N are encoder, skip, bottleneck, decoder\n"
+        "and FPN neck; a dash means the architecture has no such position, and ``All'' is\n"
+        "the full SSM arm of Table~\\ref{tab:main}. Each cell is one run. "
+        f"Changes larger than the seed floor of ${floor:.4f}$ (the largest test Dice range\n"
+        "across three seeds of one baseline architecture) are in \\textbf{bold}.\n"
+        "$^{\\dag}$Trained in bfloat16 after FP16 divergence, against an FP16 all-off arm.\n"
+        "$^{\\ddag}$Mean of two bfloat16 replicates, whose all-off arm has fewer parameters\n"
+        "than Swin-UNet; replicate spread on this architecture far exceeds the floor.}\n"
+        "\\label{tab:position}\n"
+        "\\small\n"
+        "\\setlength{\\tabcolsep}{4pt}\n"
+        "\\begin{tabular}{l l c c c c c c c}\n"
+        "\\toprule\n"
+        "Architecture & SSM & {All off} & {E} & {S} & {B} & {D} & {N} & {All} \\\\\n"
+        "\\midrule\n"
+        f"{chr(10).join(body)}\n"
+        "\\bottomrule\n"
+        "\\end{tabular}\n"
+        "\\end{table*}\n"
     )
 
 
@@ -2109,16 +2206,15 @@ def main():
         "T7_wilcoxon.tex":    gen_p1_t7_wilcoxon(results, {}),
     }
     p2_tables = {
-        "T2_main_leaderboard.tex": gen_p2_t2_leaderboard(results),
+        "T2_main_leaderboard.tex": gen_p2_t2_leaderboard(results, train),
         "T3_perclass.tex":         gen_p2_t3_perclass(results),
         "T4_edes.tex":             gen_p2_t4_edes(results),
         "T5_variants.tex":         gen_p2_t5_variants(results),
         "T1_architectures.tex":    gen_p2_t1_architectures(train, probe),
-        "T6_failures.tex":         gen_p2_t6_failures(results, train, ef_native),
+        "T6_failures.tex":         gen_p2_t6_failures(args.results_root),
         "T10_shared_mem.tex":      gen_p2_t10_shared_mem(probe),
-        "T7_param_matched.tex":    gen_p2_t7_param_matched(
-                                       results,
-                                       load_group_results(args.results_root, "param_matched")),
+        "T7_param_matched.tex":    gen_p2_t7_param_matched(results, train),
+        "T11_position.tex":        gen_p2_t11_position(args.results_root, results, train),
         "T8_efficiency.tex":       gen_p2_t8_efficiency(bench, results),
         "T9_wilcoxon.tex":         gen_p2_t9_wilcoxon(results),
     }

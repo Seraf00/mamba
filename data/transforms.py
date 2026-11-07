@@ -7,6 +7,8 @@ Includes ultrasound-specific augmentations inspired by the GUDU paper
 and CLAHE contrast enhancement.
 """
 
+import os
+
 import albumentations as A
 from albumentations.pytorch import ToTensorV2
 import cv2
@@ -20,6 +22,12 @@ from typing import Dict, Optional, Tuple
 # These are adequate defaults. For precise stats, run compute_dataset_statistics().
 CAMUS_MEAN = 0.5
 CAMUS_STD = 0.5
+
+# CAMUSDataset has already scaled each frame to [0, 1], so Normalize must not divide by 255 again.
+# Until 2026-11-07 it did (albumentations' default max_pixel_value=255): inputs reached the networks in
+# about [-1, -0.992], which FP16 autocast reduces to about 17 grey levels. Every checkpoint trained before
+# then depends on that; set CAMUS_LEGACY_INPUT_SCALE=1 to evaluate one of them as it was trained.
+MAX_PIXEL_VALUE = 255.0 if os.environ.get('CAMUS_LEGACY_INPUT_SCALE') == '1' else 1.0
 
 
 def compute_dataset_statistics(
@@ -71,9 +79,10 @@ class ProbeOriginRotation(A.DualTransform):
     the image center. This simulates different probe placements during
     echocardiographic acquisition.
 
-    In CAMUS echocardiography, the sector apex is typically at the top-center
-    of the image. Rotating from this point produces more realistic augmented
-    views than standard center rotation.
+    In the display orientation the sector apex is at the top centre. The arrays
+    are nibabel's (x, y), so in array coordinates the apex is at column 0, middle
+    row: (cv2 x, y) = (0, h // 2). Until 2026-11-07 the pivot was (w // 2, 0),
+    the middle of the lateral edge, which made each rotation also a shift.
 
     Inspired by the GUDU paper (Sfakianakis et al., 2023).
 
@@ -88,8 +97,7 @@ class ProbeOriginRotation(A.DualTransform):
 
     def apply(self, img: np.ndarray, angle: float = 0, **params) -> np.ndarray:
         h, w = img.shape[:2]
-        # Rotation center at probe origin (top-center of sector scan)
-        center = (w // 2, 0)
+        center = (0, h // 2)  # the probe apex in (x, y) arrays
         M = cv2.getRotationMatrix2D(center, angle, 1.0)
         return cv2.warpAffine(
             img, M, (w, h),
@@ -99,7 +107,7 @@ class ProbeOriginRotation(A.DualTransform):
 
     def apply_to_mask(self, mask: np.ndarray, angle: float = 0, **params) -> np.ndarray:
         h, w = mask.shape[:2]
-        center = (w // 2, 0)
+        center = (0, h // 2)
         M = cv2.getRotationMatrix2D(center, angle, 1.0)
         return cv2.warpAffine(
             mask, M, (w, h),
@@ -142,8 +150,9 @@ def get_train_transforms(
         # Resize
         A.Resize(height=img_size[0], width=img_size[1]),
         
-        # Geometric transforms
-        A.HorizontalFlip(p=0.5),
+        # Geometric transforms. No flip: arrays are (x, y), so HorizontalFlip mirrored the depth axis and
+        # put the apex at the bottom of about half the training images (until 2026-11-07), and a lateral
+        # flip would break the apical-view convention.
         A.Affine(
             translate_percent={"x": (-0.1, 0.1), "y": (-0.1, 0.1)},
             scale=(0.9, 1.1),
@@ -200,7 +209,7 @@ def get_train_transforms(
         ),
         
         # Normalize
-        A.Normalize(mean=mean, std=std),
+        A.Normalize(mean=mean, std=std, max_pixel_value=MAX_PIXEL_VALUE),
         
         # Convert to tensor
         ToTensorV2()
@@ -254,7 +263,7 @@ def get_val_transforms(
     """
     return A.Compose([
         A.Resize(height=img_size[0], width=img_size[1]),
-        A.Normalize(mean=mean, std=std),
+        A.Normalize(mean=mean, std=std, max_pixel_value=MAX_PIXEL_VALUE),
         ToTensorV2()
     ])
 
@@ -299,28 +308,28 @@ def get_tta_transforms(
     """
     base = A.Compose([
         A.Resize(height=img_size[0], width=img_size[1]),
-        A.Normalize(mean=mean, std=std),
+        A.Normalize(mean=mean, std=std, max_pixel_value=MAX_PIXEL_VALUE),
         ToTensorV2()
     ])
     
     hflip = A.Compose([
         A.Resize(height=img_size[0], width=img_size[1]),
         A.HorizontalFlip(p=1.0),
-        A.Normalize(mean=mean, std=std),
+        A.Normalize(mean=mean, std=std, max_pixel_value=MAX_PIXEL_VALUE),
         ToTensorV2()
     ])
     
     rotate_5 = A.Compose([
         A.Resize(height=img_size[0], width=img_size[1]),
         A.Rotate(limit=(5, 5), p=1.0),
-        A.Normalize(mean=mean, std=std),
+        A.Normalize(mean=mean, std=std, max_pixel_value=MAX_PIXEL_VALUE),
         ToTensorV2()
     ])
     
     rotate_neg5 = A.Compose([
         A.Resize(height=img_size[0], width=img_size[1]),
         A.Rotate(limit=(-5, -5), p=1.0),
-        A.Normalize(mean=mean, std=std),
+        A.Normalize(mean=mean, std=std, max_pixel_value=MAX_PIXEL_VALUE),
         ToTensorV2()
     ])
     
@@ -328,7 +337,7 @@ def get_tta_transforms(
         A.Resize(height=img_size[0], width=img_size[1]),
         A.RandomScale(scale_limit=(0.05, 0.05), p=1.0),
         A.CenterCrop(height=img_size[0], width=img_size[1]),
-        A.Normalize(mean=mean, std=std),
+        A.Normalize(mean=mean, std=std, max_pixel_value=MAX_PIXEL_VALUE),
         ToTensorV2()
     ])
     
@@ -398,7 +407,7 @@ def get_strong_augmentation(
         A.Resize(height=img_size[0], width=img_size[1]),
         
         # Strong geometric transforms
-        A.HorizontalFlip(p=0.5),
+        # HorizontalFlip removed: it mirrored the depth axis (see get_train_transforms).
         A.ShiftScaleRotate(
             shift_limit=0.2,
             scale_limit=0.2,
@@ -441,7 +450,7 @@ def get_strong_augmentation(
         ),
         
         # Normalize
-        A.Normalize(mean=mean, std=std),
+        A.Normalize(mean=mean, std=std, max_pixel_value=MAX_PIXEL_VALUE),
         
         # Convert to tensor
         ToTensorV2()

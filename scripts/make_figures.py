@@ -60,7 +60,8 @@ def load_all_results(results_root: Path) -> Dict[str, Dict]:
     import fill_tables
     results = fill_tables.load_all_results(results_root)
     fill_tables.apply_native_ef(results, fill_tables.load_ef_native(results_root))
-    return results
+    # Position arms belong to T11, not to the leaderboard figures.
+    return {k: v for k, v in results.items() if "_pos-" not in k}
 
 
 def load_benchmark_csv(path: Optional[Path]) -> Dict[str, Dict]:
@@ -148,7 +149,10 @@ def _savefig(fig, out_dirs: List[Path], stem: str):
 # ---------------------------------------------------------------------------
 
 def fig_pareto(results: Dict[str, Dict], out_dirs: List[Path],
-               keys: List[str], stem: str, title: str):
+               keys: List[str], stem: str, title: str,
+               label_offsets: Optional[Dict[str, Tuple[int, int]]] = None,
+               figsize: Tuple[float, float] = (6, 4.2),
+               ylim: Optional[Tuple[float, float]] = None):
     pts = []
     for k in keys:
         r = results.get(k)
@@ -174,18 +178,26 @@ def fig_pareto(results: Dict[str, Dict], out_dirs: List[Path],
             front.append((p, d))
             best = d
 
-    fig, ax = plt.subplots(figsize=(6, 4.2))
+    fig, ax = plt.subplots(figsize=figsize)
     ax.scatter(xs, ys, s=42, c="#3b6ea5", zorder=3, edgecolor="white", linewidth=0.6)
     fx = [p for p, _ in front]
     fy = [d for _, d in front]
     ax.plot(fx, fy, "--", color="#c0392b", lw=1.4, zorder=2, label="Pareto front")
     for p, d, k in pts:
-        ax.annotate(_pretty(k), (p, d), fontsize=6.2, xytext=(3, 3),
-                    textcoords="offset points", alpha=0.8)
+        if label_offsets and k in label_offsets:
+            ax.annotate(_pretty(k), (p, d), fontsize=8, xytext=label_offsets[k],
+                        textcoords="offset points",
+                        arrowprops=dict(arrowstyle="-", color="#777777", lw=0.6, shrinkB=3))
+        else:
+            ax.annotate(_pretty(k), (p, d), fontsize=6.2, xytext=(3, 3),
+                        textcoords="offset points", alpha=0.8)
     ax.set_xscale("log")
     ax.set_xlabel("Parameters (M, log scale)")
     ax.set_ylabel("Mean Dice (test)")
-    ax.set_title(title)
+    if title:
+        ax.set_title(title)
+    if ylim:
+        ax.set_ylim(*ylim)
     ax.grid(True, which="both", alpha=0.25)
     ax.legend(loc="lower right", fontsize=8)
     _savefig(fig, out_dirs, stem)
@@ -198,7 +210,7 @@ def fig_pareto(results: Dict[str, Dict], out_dirs: List[Path],
 # Known Mamba-2 SSD OOM configs (no peak-memory data because they never ran)
 MAMBA2_OOM = {
     "mamba_unet_v1_mamba2", "mamba_unet_v2_mamba2", "mamba_swin_unet_mamba2",
-    "mamba_transunet_mamba2", "mamba_fpn_mamba2",
+    "mamba_transunet_mamba2", "mamba_fpn_mamba2", "pure_mamba_unet_mamba2",
 }
 L4_SRAM_KB = 101  # per-block shared memory ceiling
 
@@ -268,17 +280,18 @@ def fig_radar(results: Dict[str, Dict], out_dirs: List[Path]):
         return
 
     axes_labels = ["LV-endo", "LV-epi", "LA", "mean Dice",
-                   "EF $r$", "1$-$HD95/3"]
+                   "EF $r$", "1$-$HD95/10"]
     def vec(r):
         ef = r.get("ef_metrics") or {}
-        hd = r.get("hd95_mean", 3.0)
+        hd = r.get("hd95_mean", 10.0)
         return [
             r.get("dice_lv_endocardium", 0),
             r.get("dice_lv_epicardium", 0),
             r.get("dice_left_atrium", 0),
             r.get("dice_mean", 0),
             ef.get("ef_correlation", 0),
-            max(0.0, 1 - hd / 3.0),
+            # /3 dated from the grid-spacing bug; at native mm every model clipped to 0.
+            max(0.0, 1 - hd / 10.0),
         ]
 
     N = len(axes_labels)
@@ -360,7 +373,7 @@ def fig_dice_delta_heatmap(results: Dict[str, Dict], out_dirs: List[Path]):
 
     fig, ax = plt.subplots(figsize=(5.0, 5.6))
     vmax = np.nanmax(np.abs(M))
-    im = ax.imshow(M, cmap="RdBu_r", vmin=-vmax, vmax=vmax, aspect="auto")
+    im = ax.imshow(M, cmap="RdBu", vmin=-vmax, vmax=vmax, aspect="auto")
     ax.set_xticks(range(len(variants)))
     ax.set_xticklabels(["Mamba/S6", "Mamba-2", "VMamba"], fontsize=9)
     ax.set_yticks(range(len(archs)))
@@ -413,7 +426,11 @@ def _cliques(avg: np.ndarray, cd: float) -> List[Tuple[int, int]]:
 
 
 def fig_cd_diagram(results: Dict[str, Dict], out_dirs: List[Path],
-                   keys: List[str], stem: str, top_n: int = 15):
+                   keys: List[str], stem: str, top_n: int = 15,
+                   unit: str = "frame"):
+    """``unit='patient'`` averages each patient's four frames before ranking,
+    since the critical difference depends on the number of independent
+    observations. Returns the average ranks, CD and cliques for the prose."""
     # Gather models with per_sample_dice
     have = [(k, np.asarray(results[k]["per_sample_dice"]))
             for k in keys
@@ -424,6 +441,8 @@ def fig_cd_diagram(results: Dict[str, Dict], out_dirs: List[Path],
         return
     n_common = min(len(v) for _, v in have)
     have = [(k, v[:n_common]) for k, v in have]
+    if unit == "patient":
+        have = [(k, v.reshape(-1, 4).mean(axis=1)) for k, v in have]
     have.sort(key=lambda kv: -kv[1].mean())
     have = have[:top_n]
     names = [k for k, _ in have]
@@ -451,10 +470,10 @@ def fig_cd_diagram(results: Dict[str, Dict], out_dirs: List[Path],
     # ---- Standard horizontal Demsar critical-difference diagram ----
     lo, hi = 1, int(np.ceil(avg.max()))
     half = (k + 1) // 2
-    fig, ax = plt.subplots(figsize=(9.5, 1.6 + 0.42 * half))
+    fig, ax = plt.subplots(figsize=(5.8 if unit == "patient" else 9.5, 1.6 + 0.42 * half))
     ax.set_xlim(lo - 0.5, hi + 0.6)
     ytop = half + 1.2
-    ax.set_ylim(0, ytop + 1.1)
+    ax.set_ylim(ytop - 0.55 - half * 0.62, ytop + 1.1)
     ax.axis("off")
 
     # Top rank axis with integer ticks.
@@ -498,10 +517,14 @@ def fig_cd_diagram(results: Dict[str, Dict], out_dirs: List[Path],
         ax.plot([avg[a] - 0.06, avg[b] + 0.06], [yy, yy],
                 color="#c0392b", lw=3.2, solid_capstyle="round")
 
-    ax.set_title("Critical-difference diagram (per-sample Dice, "
-                 "Nemenyi $\\alpha=0.05$). Bars join methods with no "
-                 "significant difference.", fontsize=9.5)
+    if unit != "patient":  # Paper A states this in the caption instead
+        ax.set_title("Critical-difference diagram (per-sample Dice, "
+                     "Nemenyi $\\alpha=0.05$). Bars join methods with no "
+                     "significant difference.", fontsize=9.5)
     _savefig(fig, out_dirs, stem)
+    return {"unit": unit, "n": int(n), "cd": float(cd),
+            "ranks": {disp[i]: float(avg[i]) for i in range(k)},
+            "cliques": [[disp[a], disp[b]] for a, b in _cliques(avg, cd)]}
 
 
 # ---------------------------------------------------------------------------
@@ -573,11 +596,9 @@ def main():
     all_keys = list(results.keys())
 
     print("\n== Paper 1 figures ==")
-    fig_pareto(results, p1, P1_BASE, "fig_pareto",
-               "Accuracy vs. capacity (9 base architectures)")
+    print("Paper A's fig_pareto and fig_cd_diagram are built by paper_a_tables.py")
     fig_bland_altman(results, p1,
                      ["nnunet", "unet_v1", "unet_resnet", "transunet"])
-    fig_cd_diagram(results, p1, P1_BASE, "fig_cd_diagram", top_n=9)
 
     print("\n== Paper 2 figures ==")
     fig_memory(bench, results, p2)
