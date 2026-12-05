@@ -203,11 +203,15 @@ def _patient_ef(job: tuple):
         return f"{type(e).__name__}: {str(e)[:60]}"
 
 
+# Smoke tests only: score the first N test patients. None (the default) scores all of them.
+MAX_PATIENTS = None
+
+
 def ef_for(masks: dict, gt_ef: dict, use_largest_cc: bool = True, pool=None) -> dict:
     calc = CAMUSEFCalculator(lv_label=1, n_disks=20)
     skipped = []
     jobs = []
-    patients = sorted({k[0] for k in masks})
+    patients = sorted({k[0] for k in masks})[:MAX_PATIENTS]
     for pid in patients:
         need = [(pid, "2CH", "ED"), (pid, "2CH", "ES"),
                 (pid, "4CH", "ED"), (pid, "4CH", "ES")]
@@ -270,11 +274,15 @@ def main() -> None:
                          "both arms, so the difference is the filter alone.")
     ap.add_argument("--limit", type=int, default=None,
                     help="Evaluate only the first N models (smoke test).")
+    ap.add_argument("--patients", type=int, default=None,
+                    help="Score only the first N test patients (smoke test; the output is then not a valid result).")
     ap.add_argument("--workers", type=int, default=1,
                     help="Processes for the Simpson step, which is CPU-only and "
                          "takes most of a model's time. Needs fork, so WSL or "
                          "Linux; the result does not depend on it.")
     args = ap.parse_args()
+    global MAX_PATIENTS
+    MAX_PATIENTS = args.patients
 
     # Before anything touches CUDA, so the forked workers inherit no GPU state.
     pool = None

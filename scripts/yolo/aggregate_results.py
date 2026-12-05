@@ -27,13 +27,17 @@ import csv
 import json
 from pathlib import Path
 
+import os
+
 import numpy as np
 
 ROOT = Path(__file__).resolve().parents[2]
 # The retrained canonical baselines (batch 8, 100 epochs, one GPU). The
 # pre-revision results/base_models was trained with early stopping that
 # truncated three of the nine models; nothing should read it any more.
-BASELINE_DIR = ROOT / "results_revision" / "r1_canonical"
+# PAPER_A_RESULTS points at another results folder, such as the retrained results_fixed.
+BASELINE_RESULTS = Path(os.environ.get("PAPER_A_RESULTS", ROOT / "results_revision"))
+BASELINE_DIR = BASELINE_RESULTS / "r1_canonical"
 
 BASELINE_LABEL = {
     "transunet": ("TransUNet", "Hybrid"),

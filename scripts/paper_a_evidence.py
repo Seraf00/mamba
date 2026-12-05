@@ -143,7 +143,8 @@ def part_qualitative():
     pin_determinism(42, 'full')
     device = torch.device('cuda')
     grades = ('Good', 'Medium', 'Poor')
-    rows = (('nnunet', 'nnU-Net'), ('deeplab_v3', 'DeepLabV3+'), ('dense_context_unet', 'DenseContextU-Net'))
+    # Best, middle and last of the retrained benchmark (results_fixed): one from each part of Table 1.
+    rows = (('transunet', 'TransUNet'), ('nnunet', 'nnU-Net'), ('dense_context_unet', 'DenseContextU-Net'))
     ds = CAMUSDataset(root_dir=str(DATA), split='test', transform=get_transforms(split='val', img_size=(256, 256)),
                       include_info=True, include_native_mask=False)
     picks = {}

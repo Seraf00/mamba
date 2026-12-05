@@ -20,8 +20,9 @@ sys.path.insert(0, str(ROOT / 'scripts'))
 # PAPER_A_RESULTS points at another results folder, such as the retrained results_fixed.
 REV = Path(os.environ.get('PAPER_A_RESULTS', ROOT / 'results_revision'))
 REVIEW = REV / 'paper_a_review'
-TABLES = ROOT / 'paper' / 'tables'
-FIGS = ROOT / 'paper' / 'figures'
+# PAPER_A_TABLES / PAPER_A_FIGS write somewhere else, to compare new results before replacing the paper's.
+TABLES = Path(os.environ.get('PAPER_A_TABLES', ROOT / 'paper' / 'tables'))
+FIGS = Path(os.environ.get('PAPER_A_FIGS', ROOT / 'paper' / 'figures'))
 CLASSES = ('lv_endocardium', 'lv_epicardium', 'left_atrium')
 ORDER = ['nnunet', 'deeplab_v3', 'unet_v2', 'unet_v1', 'transunet', 'unet_resnet', 'fpn',
          'dense_context_unet', 'swin_unet']
@@ -32,11 +33,13 @@ SEEDED = ['nnunet', 'deeplab_v3', 'transunet', 'unet_resnet', 'unet_v1']
 SEED_RUNS = (('r1_canonical', 42), ('r2_seed1', 1), ('r2_seed2', 2))
 INIT = {'nnunet': 'scratch', 'unet_v1': 'scratch', 'unet_v2': 'scratch', 'dense_context_unet': 'scratch',
         'deeplab_v3': 'ImageNet-1k', 'unet_resnet': 'ImageNet-1k', 'fpn': 'ImageNet-1k',
-        'swin_unet': 'ImageNet-1k', 'transunet': 'BiT + ImageNet-21k'}
+        'swin_unet': 'ImageNet-1k', 'transunet': 'ImageNet-21k'}
 # scripts/train_all_models.py:get_model_training_overrides
 CLIPPED = {'swin_unet', 'transunet', 'deeplab_v3', 'unet_resnet', 'fpn', 'dense_context_unet'}
 AUX = {'nnunet': '3 auxiliary heads'}
 OUTLIER = 'patient0217'
+# The protocol table checks every run trained this long. A dry run of the notebook sets it to 1.
+EPOCHS = int(os.environ.get('PAPER_A_EPOCHS', 100))
 N_BOOT = 10000
 
 
@@ -67,9 +70,15 @@ def table_protocol():
         res = json.loads((REV / 'r1_canonical' / m / 'results.json').read_text())
         with open(REV / 'r1_canonical' / m / 'training_log.csv') as f:
             log = list(csv.DictReader(f))
-        assert len(log) == 100 and int(res['epochs_trained']) == 100, m
+        assert len(log) == EPOCHS and int(res['epochs_trained']) == EPOCHS, m
         first = float(log[0]['lr'])
-        warm = {1e-4: 0, 2e-5: 5, 1e-5: 10}[round(first, 6)]
+        # Warm-up read from the run's own first learning rate. A run too short to show it (a dry run)
+        # falls back to the trainer's override table.
+        warm = {1e-4: 0, 2e-5: 5, 1e-5: 10}.get(round(first, 6))
+        if warm is None:
+            assert EPOCHS != 100, (m, first)
+            from train_all_models import get_model_training_overrides
+            warm = get_model_training_overrides(m).get('warmup_epochs', 0)
         prec = 'bfloat16' if res.get('amp_dtype') == 'bfloat16' else 'FP16'
         rows.append(f"{NAMES[m]:18s} & {res['img_size']} & {INIT[m]} & {warm if warm else '---'} & "
                     f"{'yes' if m in CLIPPED else 'no'} & {prec} & {AUX.get(m, 'no')} \\\\")
@@ -226,12 +235,12 @@ def table_intervals(boundary, audit, canon):
             pm = [np.mean(v) for v in by.values()]
             grades[g] = (float(np.mean(dice[[f['quality'] == g for f in fr]])), boot_ci(pm), len(by))
         info['models'][m] = {'hd95_ci': hd_ci, 'ef_ci': ci, 'ef_without_outlier': rest, 'ef_no_poor': nop,
-                             'outlier_error': errs[OUTLIER], 'grades': grades}
+                             'outlier_error': errs.get(OUTLIER), 'grades': grades}
         g = ' & '.join(f"[{grades[x][1][0]:.3f}, {grades[x][1][1]:.3f}]" for x in ('Good', 'Medium', 'Poor'))
         rows.append(f"{NAMES[m]:18s} & [{hd_ci[0]:.2f}, {hd_ci[1]:.2f}] & [{ci[0]:.2f}, {ci[1]:.2f}] & "
                     f"{rest:.2f} & {nop:.2f} & {g} \\\\")
     mae, ci, rest, nop, errs = err_stats(oracle)
-    info['oracle'] = {'mae': mae, 'ci': ci, 'without_outlier': rest, 'no_poor': nop, 'outlier_error': errs[OUTLIER]}
+    info['oracle'] = {'mae': mae, 'ci': ci, 'without_outlier': rest, 'no_poor': nop, 'outlier_error': errs.get(OUTLIER)}
     rows.append(r'\midrule')
     rows.append(f"\\textit{{oracle (ground-truth masks)}} & --- & [{ci[0]:.2f}, {ci[1]:.2f}] & {rest:.2f} & {nop:.2f} & --- & --- & --- \\\\")
     write('T12_intervals.tex', r"""%==============================================================================
@@ -266,8 +275,8 @@ def pairwise_csv(canon, boundary):
     """The supplementary file that Results promises: every pair T7 tests, with exact p-values."""
     from itertools import combinations
     from scipy.stats import wilcoxon
-    out = ROOT / 'paper' / 'supplementary'
-    out.mkdir(exist_ok=True)
+    out = Path(os.environ.get('PAPER_A_SUPP', ROOT / 'paper' / 'supplementary'))
+    out.mkdir(parents=True, exist_ok=True)
     pm = {m: np.asarray(canon[m]['per_sample_dice'], dtype=float).reshape(-1, 4).mean(axis=1) for m in ORDER}
     pairs = list(combinations(ORDER, 2))
     n_sig = 0
@@ -280,7 +289,13 @@ def pairwise_csv(canon, boundary):
             adj = min(1.0, p * len(pairs))
             n_sig += adj < 0.05
             w.writerow([NAMES[a], NAMES[b], f'{(pm[a] - pm[b]).mean():.5f}', f'{stat:.1f}', f'{p:.3e}', f'{adj:.3e}', adj < 0.05])
-    assert n_sig == 25, n_sig
+    # Same test as fill_tables' T7, so the two must agree on how many pairs are significant.
+    t7 = TABLES / 'T7_wilcoxon.tex'
+    if t7.exists():
+        rows = [l for l in t7.read_text().splitlines() if l.split('&')[0].strip() in NAMES.values()]
+        cells = [c.strip().rstrip('\\').strip() for r in rows for c in r.split('&')[1:]]
+        t7_sig = sum(1 for c in cells if c and c not in ('NS', '---'))
+        assert n_sig == t7_sig, (n_sig, t7_sig)
     print('wrote pairwise_wilcoxon_patient.csv,', n_sig, 'of', len(pairs), 'significant')
     hd = {m: np.array([np.nanmean([f['native'][c] for c in CLASSES]) for f in boundary[m]]).reshape(-1, 4).mean(axis=1)
           for m in ORDER}
@@ -305,7 +320,10 @@ def fig_ef(audit):
     oracle = json.loads((ROOT / 'results' / 'yolo' / '_EF_ORACLE' / 'ef_oracle.json').read_text())['per_patient']
     orient = json.loads((ROOT / 'results_revision' / '_ef_orientation_check' / 'ef_orient.json').read_text())['gt_test']['as_loaded']
     assert abs(orient['stats']['mae'] - 5.44) < 1e-6
-    ef = load_ef('r1_canonical')['nnunet']
+    # Panel (c) shows the architecture with the best canonical test Dice, whichever that is.
+    canon = load_eval('r1_canonical')
+    best = max(ORDER, key=lambda m: canon[m]['dice_mean'])
+    ef = load_ef('r1_canonical')[best]
 
     fig, axes = plt.subplots(1, 3, figsize=(7.4, 2.75), constrained_layout=True)
 
@@ -338,11 +356,13 @@ def fig_ef(audit):
     for v in (ef['bland_altman_loa_lower'], ef['bland_altman_loa_upper']):
         ax.axhline(v, color=INK, lw=0.8, ls='--')
     ax.scatter(mean, diff, s=16, color=BLUE, alpha=0.8, linewidth=0, zorder=2)
-    j = [r['patient_id'] for r in pp].index(OUTLIER)
-    ax.scatter([mean[j]], [diff[j]], s=34, facecolor='none', edgecolor=RED, linewidth=1.3, zorder=3)
+    pids = [r['patient_id'] for r in pp]
+    if OUTLIER in pids:
+        j = pids.index(OUTLIER)
+        ax.scatter([mean[j]], [diff[j]], s=34, facecolor='none', edgecolor=RED, linewidth=1.3, zorder=3)
     ax.set_xlabel('Mean EF (%)')
     ax.set_ylabel('Predicted $-$ recorded EF (points)')
-    ax.set_title('(c) nnU-Net, Bland–Altman', fontsize=8.5, loc='left')
+    ax.set_title(f'(c) {NAMES[best]}, Bland–Altman', fontsize=8.5, loc='left')
     for suffix in ('pdf', 'png'):
         fig.savefig(FIGS / f'fig_ef_check.{suffix}', dpi=300, bbox_inches='tight')
     plt.close(fig)
@@ -352,11 +372,12 @@ def fig_ef(audit):
 def figs_standard():
     import make_figures as mf
     results = mf.load_all_results(REV)
-    offsets = {'nnunet': (-48, 5), 'deeplab_v3': (10, 22), 'unet_v2': (-4, 34), 'unet_v1': (-34, 24),
-               'unet_resnet': (-58, 8), 'transunet': (-30, 12), 'fpn': (-44, -14),
-               'dense_context_unet': (6, 6), 'swin_unet': (-46, 4)}
+    # Label positions are hand-placed for the retrained results (offset points); the 29-42 M cluster is tight.
+    offsets = {'nnunet': (-40, -22), 'deeplab_v3': (34, -16), 'unet_v2': (34, -8), 'unet_v1': (-58, -16),
+               'unet_resnet': (-76, 6), 'transunet': (-30, 12), 'fpn': (-62, 20),
+               'dense_context_unet': (6, 8), 'swin_unet': (-6, 26)}
     mf.fig_pareto(results, [FIGS], mf.P1_BASE, 'fig_pareto', '',
-                  label_offsets=offsets, figsize=(6.6, 4.4), ylim=(0.85, 0.927))
+                  label_offsets=offsets, figsize=(6.6, 4.4), ylim=(0.895, 0.921))
     info = mf.fig_cd_diagram(results, [FIGS], mf.P1_BASE, 'fig_cd_diagram', top_n=9, unit='patient')
     return info
 

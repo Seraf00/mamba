@@ -693,10 +693,25 @@ def gen_p1_t2_boundary(results: Dict[str, Dict]) -> str:
             cells.append(s)
         body.append(f"{row[0]:<18} & " + " & ".join(cells) + " \\\\")
 
-    return _wrap_table_p1_t2("\n".join(body))
+    # Which structure has the largest HD95, per architecture: the caption states the count.
+    worst = [max(_P1_CLASSES, key=lambda c: _get(results[k], f"hd95_{c[0]}") or -1)[0]
+             for k in P1_BASE_DISPLAY if results.get(k)]
+    return _wrap_table_p1_t2("\n".join(body), worst.count("lv_epicardium"), worst.count("left_atrium"),
+                             len(worst))
 
 
-def _wrap_table_p1_t2(body: str) -> str:
+_NUM_WORDS = "zero one two three four five six seven eight nine".split()
+
+
+def _wrap_table_p1_t2(body: str, n_epi: int = 4, n_la: int = 5, n_all: int = 9) -> str:
+    w = lambda n: _NUM_WORDS[n] if n < len(_NUM_WORDS) else str(n)
+    if n_epi == n_all:
+        hardest = "and also the largest HD95 for all of them."
+    else:
+        rest = (f"for the other {w(n_all - n_epi)} the worst boundary is the left atrium"
+                if n_epi + n_la == n_all else
+                f"for {w(n_la)} it is the left atrium and for {w(n_all - n_epi - n_la)} the endocardium")
+        hardest = f"yet the largest HD95 for only {w(n_epi)} of them --- {rest}."
     return (
         "%==============================================================================\n"
         "% Paper 1 / T2 — Boundary metrics in mm (auto-generated)\n"
@@ -709,8 +724,7 @@ def _wrap_table_p1_t2(body: str) -> str:
         "resolution using per-sample NIfTI pixel spacing. The per-class columns show\n"
         "that overlap and distance disagree about which structure is hardest: the\n"
         "epicardium has the lowest Dice for all nine architectures\n"
-        "(Table~\\ref{tab:main}), yet the largest HD95 for only four of them --- for\n"
-        "the other five the worst boundary is the left atrium. A per-class overlap summary and\n"
+        f"(Table~\\ref{{tab:main}}), {hardest} A per-class overlap summary and\n"
         "a per-class distance summary are therefore not interchangeable. Best per\n"
         "column in \\textbf{bold}.}\n"
         "\\label{tab:boundary}\n"
@@ -997,8 +1011,8 @@ def gen_p1_t6_efficiency(results: Dict[str, Dict], bench: Dict[str, Dict]) -> st
         "%==============================================================================\n"
         "\\begin{table}[t]\n"
         "\\centering\n"
-        "\\caption{Efficiency profile on one NVIDIA RTX PRO 6000 Blackwell GPU, measured before the\n"
-        "retraining; the architectures and their parameter counts did not change. Latency is the mean\n"
+        "\\caption{Efficiency profile on one NVIDIA RTX PRO 6000 Blackwell GPU, measured in the same\n"
+        "session as the training. Latency is the mean\n"
         "over 100 forward passes after 10 warm-up passes at batch 1, in full precision on a\n"
         "$256\\times 256$ input for every architecture, including Swin-UNet. Peak memory is one forward\n"
         "pass without gradients. FLOPs are as counted by fvcore.}\n"
@@ -1075,6 +1089,8 @@ def gen_p1_t7_wilcoxon(results: Dict[str, Dict],
     n_pat_sig = sum(1 for k in pvals if pvals[k] < 0.05)
     n_lost = sum(1 for k in pvals
                  if pvals_frame[k] < 0.05 and pvals[k] >= 0.05)
+    n_gained = sum(1 for k in pvals
+                   if pvals_frame[k] >= 0.05 and pvals[k] < 0.05)
 
     # Render matrix
     header = " & " + " & ".join(disp[k] for k in keys) + " \\\\"
@@ -1106,12 +1122,18 @@ def gen_p1_t7_wilcoxon(results: Dict[str, Dict],
         "Tests are computed over the $50$ \\emph{patients}, not the $200$ frames:\n"
         "the frames are two views and two phases of each patient and are not\n"
         "independent, so testing over them would inflate the sample fourfold.\n"
-        f"On this table the correction changes no conclusion --- {n_frame_sig} of\n"
-        f"{pairs} pairs reach significance at frame level and {n_pat_sig} at\n"
-        f"patient level, with {n_lost} pairs differing --- because the surviving\n"
-        "differences are far larger than the extra power the wrong unit would buy.\n"
-        "We report the patient-level test because it is the correct estimand, not\n"
-        "because it alters the outcome.}\n"
+        + (f"On this table the correction changes no conclusion --- {n_frame_sig} of\n"
+           f"{pairs} pairs reach significance at frame level and {n_pat_sig} at\n"
+           "patient level, and they are the same pairs --- because the surviving\n"
+           "differences are far larger than the extra power the wrong unit would buy.\n"
+           "We report the patient-level test because it is the correct estimand, not\n"
+           "because it alters the outcome.}\n"
+           if n_lost == 0 and n_gained == 0 else
+           f"Here the unit matters at the margin: {n_frame_sig} of {pairs} pairs reach\n"
+           f"significance at frame level and {n_pat_sig} at patient level; {n_lost} lose\n"
+           f"significance and {n_gained} gains it. We report the patient-level test because it is the\n"
+           "correct estimand.}\n")
+        +
         "\\label{tab:wilcoxon}\n"
         "\\small\n"
         "\\setlength{\\tabcolsep}{3pt}\n"
@@ -1365,7 +1387,7 @@ ARCH_DESC: Dict[str, Dict[str, str]] = {
     "fpn":                dict(paradigm="Pure CNN", disp="FPN-UNet",
                                enc="ResNet-50", dec="FPN + U-Net dec.", pre="ImageNet-1k"),
     "transunet":          dict(paradigm="Hybrid", disp="TransUNet",
-                               enc="ResNetV2 + ViT-B/16", dec="cascaded upsmpler",
+                               enc="ResNetV2 + ViT-B/16", dec="cascaded upsampler",
                                pre="BiT + IN-21k"),
     "swin_unet":          dict(paradigm="Pure Transformer", disp="Swin-UNet",
                                enc="Swin-Tiny", dec="Swin decoder", pre="IN-1k"),
@@ -1418,6 +1440,11 @@ def gen_p1_t0_archs(train: Dict[str, Dict]) -> str:
     body = []
     for key in ARCH_ORDER:
         d = ARCH_DESC[key]
+        if key == "transunet":
+            # Paper A retrained TransUNet on 2026-11-27 with the timm R50+ViT-B/16 hybrid, pretrained as one
+            # network on ImageNet-21k (models/base/transunet.py, encoder='hybrid'). Paper D's runs predate that
+            # and keep the BiT encoder, so ARCH_DESC itself stays as it was.
+            d = dict(d, enc="R50 + ViT-B/16", pre="IN-21k")
         p = _base_params(train, key)
         body.append(
             f"{d['paradigm']:<18} & {d['disp']:<18} & {d['enc']:<20} & "
@@ -1432,7 +1459,7 @@ def gen_p1_t0_archs(train: Dict[str, Dict]) -> str:
         "\\centering\n"
         "\\caption{The nine architectures benchmarked in this paper.\n"
         "``Pretrained'' indicates whether the encoder is initialised from\n"
-        "ImageNet/BiT pretrained weights or trained from scratch.}\n"
+        "ImageNet-1k or ImageNet-21k pretrained weights or trained from scratch.}\n"
         "\\label{tab:archs}\n"
         "\\small\n"
         "\\setlength{\\tabcolsep}{4pt}\n"
@@ -1709,7 +1736,7 @@ def gen_p2_t8_efficiency(bench: Dict[str, Dict], results: Dict[str, Dict],
         "%==============================================================================\n"
         "\\begin{table*}[t]\n"
         "\\centering\n"
-        "\\caption{Efficiency profile of top configurations on a single NVIDIA L4 GPU.}\n"
+        "\\caption{Efficiency profile of top configurations on one NVIDIA RTX PRO 6000 Blackwell GPU, in full precision.}\n"
         "\\label{tab:efficiency}\n"
         "\\small\n"
         "\\setlength{\\tabcolsep}{4pt}\n"

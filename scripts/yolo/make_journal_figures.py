@@ -18,6 +18,7 @@ from __future__ import annotations
 import argparse
 import csv
 import json
+import os
 import sys
 from pathlib import Path
 
@@ -28,6 +29,8 @@ import matplotlib.pyplot as plt  # noqa: E402
 import numpy as np  # noqa: E402
 
 ROOT = Path(__file__).resolve().parents[2]
+# PAPER_A_RESULTS points at another results folder, such as the retrained results_fixed.
+BASELINES = Path(os.environ.get("PAPER_A_RESULTS", ROOT / "results_revision"))
 sys.path.insert(0, str(ROOT))
 sys.path.insert(0, str(ROOT / "scripts"))
 sys.path.insert(0, str(ROOT / "scripts" / "yolo"))
@@ -219,13 +222,17 @@ def fig_compare():
     groups = ("r1_canonical", "r2_seed1", "r2_seed2")
     base = []
     for g in groups:
-        ev = json.loads((ROOT / "results_revision" / g / "evaluation" / "evaluation_results.json").read_text())["results"]
+        ev = json.loads((BASELINES / g / "evaluation" / "evaluation_results.json").read_text())["results"]
         for k, v in ev.items():
             if isinstance(v, dict) and v.get("hd95_mean") is not None:
                 base.append((k, g, float(v["params_M"]), float(v["hd95_mean"])))
     det_h = [float(R[s]["hd95_mean"]) for s in SEEDS]
     assert len(base) == 19, len(base)
-    assert max(det_h) < min(b[3] for b in base), "detector seeds no longer below every baseline run"
+    # The caption and text state which baseline runs fall inside the detector's seed range; print it so a
+    # regeneration against other baselines shows at once whether that statement still holds.
+    inside = sorted((round(h, 3), k) for k, _, _, h in base if h <= max(det_h))
+    print(f"detector seeds {min(det_h):.3f}-{max(det_h):.3f} mm; baseline runs at or below the worst seed: {inside}; "
+          f"lowest other baseline run {min(h for _, _, _, h in base if h > max(det_h)):.3f} mm")
 
     fig, (a, b) = plt.subplots(1, 2, figsize=(6.6, 3.0), gridspec_kw={"wspace": 0.38})
     a.scatter([x[2] for x in base], [x[3] for x in base], s=20, color=BLUE, edgecolor="white", lw=0.5, label="Baselines (19 runs)", zorder=3)
@@ -237,11 +244,14 @@ def fig_compare():
     a.set_ylabel("HD95 (mm)")
     a.grid(color="#e9e8e4", lw=0.5)
     a.set_axisbelow(True)
-    names = {"nnunet": "nnU-Net", "swin_unet": "Swin-UNet", "dense_context_unet": "DenseContextU-Net"}
+    # Label the best and the worst baseline; offsets are in points, TransUNet's to the left of its 3 runs.
+    names = {"transunet": ("TransUNet (3 runs)", (-6, 7), "right"),
+             "dense_context_unet": ("DenseContextU-Net", (5, -2), "left")}
     for k, g, p, h in base:
         if g == "r1_canonical" and k in names:
-            a.annotate(names[k], (p, h), xytext=(5, -2 if k != "nnunet" else -9), textcoords="offset points", fontsize=7, color="#52514e")
-    a.legend(frameon=False, loc="center right")
+            label, off, ha = names[k]
+            a.annotate(label, (p, h), xytext=off, textcoords="offset points", fontsize=7, color="#52514e", ha=ha)
+    a.legend(frameon=False, loc="upper left", bbox_to_anchor=(0.0, 0.88), fontsize=7)
     a.set_title("(a) Boundary error against model size", fontsize=8, loc="left")
 
     lat = json.loads((RES / "latency_fair.json").read_text())
@@ -299,12 +309,13 @@ def fig_qualitative():
     device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
     yolo = YOLO(str(ROOT / "yolo_runs" / "E1_filled" / "weights" / "best.pt"))
     kw = dict(imgsz=640, conf=0.25, retina_masks=True, device=0 if device.type == "cuda" else "cpu", verbose=False)
-    cfg = next(c for c in find_model_checkpoints(ROOT / "results_revision" / "r1_canonical") if c["display_name"] == "nnunet")
+    # The strongest baseline on both axes in the retrained benchmark (results_fixed): TransUNet.
+    cfg = next(c for c in find_model_checkpoints(BASELINES / "r1_canonical") if c["display_name"] == "transunet")
     net = _construct_and_load(cfg, device).to(device).eval()
     tf = get_transforms(split="val", img_size=(256, 256))
 
     fig, axes = plt.subplots(3, len(grades), figsize=(6.6, 6.9), gridspec_kw={"wspace": 0.03, "hspace": 0.1})
-    rows = ("Ground truth", "YOLO26n-seg (seed 0)", "nnU-Net")
+    rows = ("Ground truth", "YOLO26n-seg (seed 0)", "TransUNet")
     for j, g in enumerate(grades):
         stem = picks[g]
         img, gt = frame(stem)
@@ -330,9 +341,14 @@ FIGS = {"encoding": fig_encoding, "forest": fig_forest, "compare": fig_compare, 
 
 
 def main():
+    global OUT
     ap = argparse.ArgumentParser()
     ap.add_argument("--only", nargs="*", choices=list(FIGS), default=list(FIGS))
-    for name in ap.parse_args().only:
+    ap.add_argument("--out", type=Path, default=OUT, help="output folder (default paper3/figures)")
+    args = ap.parse_args()
+    OUT = args.out
+    OUT.mkdir(parents=True, exist_ok=True)
+    for name in args.only:
         FIGS[name]()
 
 

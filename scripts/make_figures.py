@@ -139,7 +139,7 @@ def _savefig(fig, out_dirs: List[Path], stem: str):
             continue
         d.mkdir(parents=True, exist_ok=True)
         fig.savefig(d / f"{stem}.pdf", bbox_inches="tight")
-        fig.savefig(d / f"{stem}.png", dpi=200, bbox_inches="tight")
+        fig.savefig(d / f"{stem}.png", dpi=600, bbox_inches="tight")
         print(f"  wrote {d / stem}.pdf")
     plt.close(fig)
 
@@ -249,7 +249,7 @@ def fig_memory(bench: Dict[str, Dict], results: Dict[str, Dict],
     ax.set_xticklabels([r[0].replace("mamba_", "").replace("_", " ") for r in rows],
                        rotation=90, fontsize=6)
     ax.set_ylabel("Peak inference memory (MB)")
-    ax.set_title("Per-configuration GPU memory (NVIDIA L4). "
+    ax.set_title("Per-configuration GPU memory (NVIDIA RTX PRO 6000). "
                  "Hatched red = Mamba-2 SSD kernel OOM at train time.")
     # legend
     from matplotlib.patches import Patch
