@@ -104,7 +104,7 @@ def _variant(name: str) -> str:
 # "nnunet" / "deeplab v3" that the CD-diagram and Pareto figures showed).
 DISPLAY_NAMES = {
     "unet_v1": "UNet-V1", "unet_v2": "UNet-V2", "unet_resnet": "UNet-ResNet",
-    "deeplab_v3": "DeepLabV3+", "nnunet": "nnU-Net",
+    "deeplab_v3": "DeepLabV3+", "nnunet": "nnU-Net-style",
     "dense_context_unet": "DenseContextU-Net", "fpn": "FPN-UNet",
     "swin_unet": "Swin-UNet", "transunet": "TransUNet",
 }

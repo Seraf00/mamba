@@ -7,6 +7,7 @@
                  outlying test patient's EF with its phase labels as recorded and swapped.
 --part qualitative  (GPU) rebuilds paper/figures/fig_qualitative from the canonical checkpoints.
 --part fullhd    (GPU) full LV-endocardium Hausdorff at ED and ES, for the leaderboard comparison.
+--part nativedice  (GPU, ~10 min) per-class Dice of all nine on the native grid, next to their own-grid Dice.
 
 Writes results_revision/paper_a_review/{boundary_three_ways,dataset_audit}.json.
 """
@@ -130,6 +131,72 @@ def part_fullhd():
     (OUT / 'full_hausdorff_lv_endo.json').write_text(json.dumps(out, indent=1))
 
 
+def part_nativedice(models=None, max_frames=0):
+    """Per-class Dice on one common grid: every prediction upsampled to the native image by nearest neighbour.
+
+    Table 1 scores each network on its own input grid (256, and 224 for Swin-UNet). This scores all nine on the
+    native grid against the native expert mask, the same way the boundary metrics are computed, and keeps the
+    own-grid Dice of the same frames so the two can be compared frame by frame. Dice is the project formula,
+    2|A n B| / (|A| + |B|) with smoothing 1e-6, on labels 1 (LV cavity), 2 (myocardium) and 3 (left atrium).
+    """
+    import torch
+    import torch.nn.functional as F
+    from data import CAMUSDataset, get_transforms
+    from eval_baseline_ef import pin_determinism
+    from evaluate_all_models import _construct_and_load, find_model_checkpoints, get_img_size
+
+    det = pin_determinism(42, 'full')
+    device = torch.device('cuda' if torch.cuda.is_available() else 'cpu')
+
+    def dice(pred, gt):
+        p, g = np.asarray(pred), np.asarray(gt)
+        out = {}
+        for k, c in enumerate(CLASSES, start=1):
+            a, b = p == k, g == k
+            out[c] = float((2.0 * np.logical_and(a, b).sum() + 1e-6) / (a.sum() + b.sum() + 1e-6))
+        return out
+
+    store = {}
+    for cfg in find_model_checkpoints(CANON):
+        if models and cfg['name'] not in models:
+            continue
+        size = get_img_size(cfg['name'])
+        ds = CAMUSDataset(root_dir=str(DATA), split='test',
+                          transform=get_transforms(split='val', img_size=(size, size)),
+                          include_info=True, include_native_mask=True)
+        model = _construct_and_load(cfg, device).to(device).eval()
+        frames = []
+        n = len(ds) if not max_frames else min(max_frames, len(ds))
+        with torch.no_grad():
+            for i in range(n):
+                s = ds[i]
+                out = model(s['image'].unsqueeze(0).to(device).float())
+                if isinstance(out, dict):
+                    out = out.get('out', next(iter(out.values())))
+                if isinstance(out, (tuple, list)):
+                    out = out[0]
+                pred = out.argmax(1).cpu()
+                nm = np.asarray(s['native_mask'])
+                h, w = nm.shape[:2]
+                pred_nat = F.interpolate(pred.unsqueeze(1).float(), size=(h, w), mode='nearest').squeeze(1).long()
+                frames.append({'patient': s['patient_id'], 'view': s['view'], 'phase': s['phase'],
+                               'grid_size': size, 'native_shape': [h, w],
+                               'native': dice(pred_nat[0].numpy(), nm),
+                               'grid': dice(pred[0].numpy(), np.asarray(s['mask']))})
+        del model
+        if device.type == 'cuda':
+            torch.cuda.empty_cache()
+        store[cfg['name']] = frames
+        nat = np.mean([[f['native'][c] for c in CLASSES] for f in frames])
+        grd = np.mean([[f['grid'][c] for c in CLASSES] for f in frames])
+        print(f"{cfg['name']:20s} grid {size}: Dice {grd:.4f} on its grid, {nat:.4f} at native", flush=True)
+
+    OUT.mkdir(parents=True, exist_ok=True)
+    name = 'native_dice.json' if not (models or max_frames) else 'native_dice_partial.json'
+    (OUT / name).write_text(json.dumps({'_determinism': det, '_device': str(device), 'models': store}))
+    print('wrote', OUT / name)
+
+
 def part_qualitative():
     """Prediction contours against ground truth, one 4CH ED frame per view grade, with the apex magnified."""
     import matplotlib
@@ -144,7 +211,7 @@ def part_qualitative():
     device = torch.device('cuda')
     grades = ('Good', 'Medium', 'Poor')
     # Best, middle and last of the retrained benchmark (results_fixed): one from each part of Table 1.
-    rows = (('transunet', 'TransUNet'), ('nnunet', 'nnU-Net'), ('dense_context_unet', 'DenseContextU-Net'))
+    rows = (('transunet', 'TransUNet'), ('nnunet', 'nnU-Net-style'), ('dense_context_unet', 'DenseContextU-Net'))
     ds = CAMUSDataset(root_dir=str(DATA), split='test', transform=get_transforms(split='val', img_size=(256, 256)),
                       include_info=True, include_native_mask=False)
     picks = {}
@@ -297,7 +364,12 @@ def part_dataset():
 
 if __name__ == '__main__':
     ap = argparse.ArgumentParser()
-    ap.add_argument('--part', choices=['boundary', 'dataset', 'qualitative', 'fullhd'], required=True)
+    ap.add_argument('--part', choices=['boundary', 'dataset', 'qualitative', 'fullhd', 'nativedice'], required=True)
+    ap.add_argument('--models', nargs='*', help='nativedice only: score these models (default all nine)')
+    ap.add_argument('--max_frames', type=int, default=0, help='nativedice only: first N test frames (a quick test)')
     a = ap.parse_args()
-    {'boundary': part_boundary, 'dataset': part_dataset, 'qualitative': part_qualitative,
-     'fullhd': part_fullhd}[a.part]()
+    if a.part == 'nativedice':
+        part_nativedice(a.models, a.max_frames)
+    else:
+        {'boundary': part_boundary, 'dataset': part_dataset, 'qualitative': part_qualitative,
+         'fullhd': part_fullhd}[a.part]()

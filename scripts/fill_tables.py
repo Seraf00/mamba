@@ -546,7 +546,7 @@ P1_BASE_DISPLAY = {
     "unet_v2":            "UNet-V2",
     "unet_resnet":        "UNet-ResNet",
     "deeplab_v3":         "DeepLabV3+",
-    "nnunet":             "nnU-Net",
+    "nnunet":             "nnU-Net-style",
     "dense_context_unet": "DenseContextU-Net",
     "fpn":                "FPN-UNet",
     "swin_unet":          "Swin-UNet",
@@ -1014,7 +1014,10 @@ def gen_p1_t6_efficiency(results: Dict[str, Dict], bench: Dict[str, Dict]) -> st
         "\\caption{Efficiency profile on one NVIDIA RTX PRO 6000 Blackwell GPU, measured in the same\n"
         "session as the training. Latency is the mean\n"
         "over 100 forward passes after 10 warm-up passes at batch 1, in full precision on a\n"
-        "$256\\times 256$ input for every architecture, including Swin-UNet. Peak memory is one forward\n"
+        "$256\\times 256$ input for every architecture. Swin-UNet, which is trained and evaluated at\n"
+        "$224\\times 224$, was timed at $256\\times 256$ too: its window attention pads the $64\\times 64$\n"
+        "first-stage token grid to $70\\times 70$, so its latency, memory and FLOPs are upper bounds for its\n"
+        "operating resolution. Peak memory is one forward\n"
         "pass without gradients. FLOPs are as counted by fvcore.}\n"
         "\\label{tab:efficiency}\n"
         "\\small\n"
@@ -1380,7 +1383,7 @@ ARCH_DESC: Dict[str, Dict[str, str]] = {
                                enc="ResNet-34", dec="U-Net decoder", pre="ImageNet-1k"),
     "deeplab_v3":         dict(paradigm="Pure CNN", disp="DeepLabV3+",
                                enc="ResNet-50", dec="ASPP + light dec.", pre="ImageNet-1k"),
-    "nnunet":             dict(paradigm="Pure CNN", disp="nnU-Net",
+    "nnunet":             dict(paradigm="Pure CNN", disp="nnU-Net-style",
                                enc="5-stage conv", dec="deep-supervision", pre="---"),
     "dense_context_unet": dict(paradigm="Pure CNN", disp="DenseContextU-Net",
                                enc="dense + context", dec="dense decoder", pre="---"),
