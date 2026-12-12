@@ -27,7 +27,11 @@ CAMUS_STD = 0.5
 # Until 2026-11-07 it did (albumentations' default max_pixel_value=255): inputs reached the networks in
 # about [-1, -0.992], which FP16 autocast reduces to about 17 grey levels. Every checkpoint trained before
 # then depends on that; set CAMUS_LEGACY_INPUT_SCALE=1 to evaluate one of them as it was trained.
-MAX_PIXEL_VALUE = 255.0 if os.environ.get('CAMUS_LEGACY_INPUT_SCALE') == '1' else 1.0
+from .faults import active_faults
+
+_FAULTS = active_faults()   # empty unless CAMUS_FAULTS is set (the fault ablation)
+MAX_PIXEL_VALUE = (255.0 if os.environ.get('CAMUS_LEGACY_INPUT_SCALE') == '1' or 'input_scale' in _FAULTS
+                   else 1.0)
 
 
 def compute_dataset_statistics(
@@ -97,7 +101,7 @@ class ProbeOriginRotation(A.DualTransform):
 
     def apply(self, img: np.ndarray, angle: float = 0, **params) -> np.ndarray:
         h, w = img.shape[:2]
-        center = (0, h // 2)  # the probe apex in (x, y) arrays
+        center = (w // 2, 0) if 'pivot' in _FAULTS else (0, h // 2)  # the probe apex in (x, y) arrays
         M = cv2.getRotationMatrix2D(center, angle, 1.0)
         return cv2.warpAffine(
             img, M, (w, h),
@@ -107,7 +111,7 @@ class ProbeOriginRotation(A.DualTransform):
 
     def apply_to_mask(self, mask: np.ndarray, angle: float = 0, **params) -> np.ndarray:
         h, w = mask.shape[:2]
-        center = (0, h // 2)
+        center = (w // 2, 0) if 'pivot' in _FAULTS else (0, h // 2)
         M = cv2.getRotationMatrix2D(center, angle, 1.0)
         return cv2.warpAffine(
             mask, M, (w, h),
@@ -152,7 +156,8 @@ def get_train_transforms(
         
         # Geometric transforms. No flip: arrays are (x, y), so HorizontalFlip mirrored the depth axis and
         # put the apex at the bottom of about half the training images (until 2026-11-07), and a lateral
-        # flip would break the apical-view convention.
+        # flip would break the apical-view convention. The fault ablation can put it back (data/faults.py).
+        *([A.HorizontalFlip(p=0.5)] if 'flip' in _FAULTS else []),
         A.Affine(
             translate_percent={"x": (-0.1, 0.1), "y": (-0.1, 0.1)},
             scale=(0.9, 1.1),

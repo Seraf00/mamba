@@ -23,7 +23,7 @@ from .mamba_enhanced.mamba_deeplab import MambaDeepLab
 from .mamba_enhanced.mamba_nnunet import MambaNNUNet
 from .mamba_enhanced.mamba_gudu import MambaDenseContextUNet, MambaGUDU  # MambaGUDU is backward compat alias
 from .mamba_enhanced.mamba_swin_unet import MambaSwinUNet
-from .mamba_enhanced.mamba_transunet import MambaTransUNet
+from .mamba_enhanced.mamba_transunet import MambaTransUNet, LegacyMambaTransUNet
 from .mamba_enhanced.mamba_fpn import MambaFPN
 from .mamba_enhanced.pure_mamba_unet import PureMambaUNet
 
@@ -65,6 +65,8 @@ MODEL_REGISTRY = {
     'mamba_gudu': MambaDenseContextUNet,  # backward compat alias
     'mamba_swin_unet': MambaSwinUNet,
     'mamba_transunet': MambaTransUNet,
+    # Before 2026-12-12: torchvision ResNet-50 + random ViT; only for loading its checkpoints.
+    'mamba_transunet_legacy': LegacyMambaTransUNet,
     'mamba_fpn': MambaFPN,
     'pure_mamba_unet': PureMambaUNet,
 }
@@ -108,7 +110,7 @@ def get_model(
     # Models that support pretrained backbone
     pretrained_models = {'unet_resnet', 'deeplab_v3', 'transunet', 'fpn',
                         'swin_unet',  # Swin-UNet now supports pretrained Swin-Tiny
-                        'mamba_unet_resnet', 'mamba_deeplab', 'mamba_transunet', 'mamba_fpn'}
+                        'mamba_unet_resnet', 'mamba_deeplab', 'mamba_transunet', 'mamba_transunet_legacy', 'mamba_fpn'}
     
     # Filter out pretrained if model doesn't support it
     if name not in pretrained_models and 'pretrained' in kwargs:

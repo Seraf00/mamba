@@ -212,7 +212,11 @@ def _construct_and_load(model_config: Dict[str, Any], device):
     if model_config['name'] == 'transunet' and 'encoder.layer1.0.gn1.weight' in state:
         # Trained before 2026-11-07 with the pre-activation BiT encoder; newer ones use the R50 hybrid.
         kwargs['encoder'] = 'bit'
-    model = get_model(model_config['name'], **kwargs)
+    name = model_config['name']
+    if name == 'mamba_transunet' and 'layer4.0.conv1.weight' in state:
+        # Trained before 2026-12-12 on a torchvision ResNet-50 with a random ViT; newer ones use the hybrid.
+        name = 'mamba_transunet_legacy'
+    model = get_model(name, **kwargs)
     try:
         model.load_state_dict(state)
         return model

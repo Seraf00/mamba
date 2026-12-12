@@ -40,9 +40,13 @@ Choose **Runtime > Change runtime type > G4 (RTX PRO 6000)**, the GPU every earl
 
 | Part | Paper | What runs | G4 time | Needs |
 |---|---|---|---|---|
-| **A1** | A (CNN/Transformer benchmark, CBM) | Native-grid Dice for the nine models, and the qualitative figure with the *nnU-Net-style* label | ~15 min | Paper A's `r1_canonical` checkpoints on Drive |
+| **A1** | A (CNN/Transformer benchmark, CBM) | Native-grid Dice for the nine models, the qualitative figure with the *nnU-Net-style* label, and the validation-split evaluation | ~30 min | Paper A's `r1_canonical` checkpoints on Drive |
 | **A2** | A | *Optional.* Seeds 1 and 2 for the four single-seed models (Swin-UNet, FPN-UNet, UNet-V2, DenseContextU-Net), so all nine have three seeds | ~12 h | nothing else |
 | **A3** | A | Evaluation of A2 (test metrics, native EF, quality strata) | ~30 min | A2 |
+| **A5** | A | Official nnU-Net v2 (2D, 1000 epochs) on Paper A's split | not timed; nnU-Net prints its epoch time | nothing else |
+| **A6** | A | Pipeline-fault ablation: U-Net V1 and TransUNet under 7 fault conditions, then their evaluation | ~4 h | nothing else |
+| **A7** | A | EchoNet-Dynamic external validation of the nine canonical models | ~30 min | EchoNet-Dynamic on Drive at `ECHONET_DIR` |
+| **A8** | A | Final check of every Paper A group, then the download list | minutes | A1-A7 |
 | **D0** | D (SSM study) | mamba-ssm kernels, and a check that Paper A's runs are there as base controls | ~10 min | Paper A's `r1_canonical`, `r2_seed1`, `r2_seed2` on Drive |
 | **R3-R6** | D | Widened controls, SSM arms, position ablation, optional Swin replicate | ~95 h (R5 is ~45 h of it) | D0 |
 | **D-eval** | D | Evaluation of R3-R6 and the efficiency profile | a few hours | R3-R6 |
@@ -66,6 +70,12 @@ _ev = open('scripts/paper_a_evidence.py').read()
 if 'nativedice' not in _ev or 'nnU-Net-style' not in _ev:
     raise RuntimeError('scripts/paper_a_evidence.py predates this notebook (no nativedice part or old figure label). '
                        f'Push branch {BRANCH}, then re-run this cell.')
+# ... and the 2026-12-12 additions: official nnU-Net v2, EchoNet-Dynamic, the fault ablation, the rebuilt SSM TransUNet.
+for f, marker in (('scripts/nnunet_v2/camus_nnunet.py', 'def splits'), ('scripts/echonet_external.py', 'ORIENTATIONS'), ('data/faults.py', 'transunet_init'),
+                  ('models/mamba_enhanced/mamba_transunet.py', 'class _SSMViTBlock')):
+    if not os.path.exists(f) or marker not in open(f).read():
+        raise RuntimeError(f'{f} is missing or out of date. Push branch {BRANCH}, then re-run this cell.')
+print('2026-12-12 scripts present')
 """)
 code(D[7])                                   # env vars
 md("## 0.2 Dataset")
@@ -85,6 +95,17 @@ code(take(11,
            "# PART A: seeds 1 and 2 of the four architectures that were trained once (optional, A2).\n"
            "A_SEED_MODELS = ['swin_unet', 'fpn', 'unet_v2', 'dense_context_unet']\n"
            "A_SESSIONS = ['r2b_seed1', 'r2b_seed2']\n"
+           "# PART A, A6: controlled pipeline-fault ablation (data/faults.py). 'none' is the corrected pipeline\n"
+           "# retrained on THIS GPU, so every fault is compared with a same-hardware control.\n"
+           "FAULT_CONDITIONS = ['none', 'input_scale', 'flip', 'pivot', 'soft_select', 'transunet_init', 'all']\n"
+           "FAULT_MODELS = ['unet_v1', 'transunet']\n"
+           "FAULT_SESSIONS = [f'r7_fault_{c}' for c in FAULT_CONDITIONS]\n"
+           "# PART A, A7: EchoNet-Dynamic on Drive (FileList.csv, VolumeTracings.csv, Videos/). None = skip A7.\n"
+           "ECHONET_DIR = '/content/drive/MyDrive/EchoNet-Dynamic'\n"
+           "# PART A, A5: nnU-Net v2's own trainer; 'nnUNetTrainer' is the official 1000-epoch schedule.\n"
+           "NNUNET_TRAINER = 'nnUNetTrainer'\n"
+           "RUN_A5 = True   # official nnU-Net v2\n"
+           "RUN_A6 = True   # fault ablation\n"
            "# PART D: the SSM study. Add 'r6_swin_replicate' here if you run R6.\n"
            "D_SESSIONS = ['r3_param_matched', 'r4_ssm_batch8', 'r5_position']\n")))
 md("## 0.4 Helpers")
@@ -105,8 +126,17 @@ md(r"""
 ---
 # PART A. Paper A: the CNN/Transformer benchmark (CBM)
 
-Paper A's training is finished; these cells add what the review asked for. No mamba-ssm is needed. Results go to
-`results_fixed/paper_a_review/` (A1) and `results_fixed/r2b_seed1`, `r2b_seed2` (A2).
+Paper A's main training is finished; these cells add what the review asked for. No mamba-ssm is needed.
+
+| Cell | What | Time (measured where stated) | Output in `results_fixed/` |
+|---|---|---|---|
+| A1 | native-grid Dice, Figure 4, validation-split evaluation | ~30 min | `paper_a_review/`, `<group>/evaluation_val/` |
+| A2 | seeds 1, 2 of four single-seed models (optional) | ~12 h | `r2b_seed1`, `r2b_seed2` |
+| A3 | evaluation of A2 | ~30 min | in those folders |
+| A5 | official nnU-Net v2 on Paper A's split | not timed: 1000 epochs; nnU-Net prints its epoch time | `nnunet_v2/` |
+| A6 | pipeline-fault ablation, 2 models x 7 conditions | ~4 h (U-Net V1 15 min, TransUNet 25 min per run at seed 42) | `r7_fault_*` |
+| A7 | EchoNet-Dynamic external validation (needs the dataset on Drive) | ~30 min | `echonet/` |
+| A8 | check, then download | | |
 """)
 md(r"""
 ## A1. Native-grid Dice and the qualitative figure (~15 min)
@@ -126,6 +156,22 @@ os.environ['PAPER_A_RESULTS'] = RESULTS_DIR
 !python scripts/paper_a_evidence.py --part qualitative
 !mkdir -p {RESULTS_DIR}/paper_a_review
 !cp paper/figures/fig_qualitative.* {RESULTS_DIR}/paper_a_review/
+save_to_drive()
+""")
+md(r"""
+### A1b. The same models on the validation split (test-set reuse)
+
+Every model's checkpoint was chosen on the validation split and every analysis was then run on the 50 test patients.
+This scores the same checkpoints on the 50 validation patients, so the ranking can be checked on data no analysis
+was tuned on. Written to `<group>/evaluation_val/`; the test results are untouched.
+""")
+code(r"""
+for s in REUSED + A_SESSIONS:
+    d = Path(RESULTS_DIR) / s
+    if not d.exists() or s in _offloaded() or not any(d.glob('*/best_model.pth')):
+        print(f'skip {s} (no checkpoints here)'); continue
+    !python scripts/evaluate_all_models.py --checkpoint_dir {d} --data_dir {DATA_DIR} --pin full \
+        --split val --output_dir {d}/evaluation_val
 save_to_drive()
 """)
 md(r"""
@@ -156,12 +202,132 @@ In this order: test metrics first (they write the file from scratch), then EF, t
 code(take(31, ("for s in SESSIONS:", "for s in A_SESSIONS:")))
 code(take(32, ("for s in SESSIONS:", "for s in A_SESSIONS:")))
 code(take(33, ("for s in SESSIONS:", "for s in A_SESSIONS:")))
-md("## A4. Check Paper A's new groups before downloading")
-code("final_check(RESULTS_DIR, A_SESSIONS)")
+md(r"""
+## A5. Official nnU-Net v2 on Paper A's split
+
+The review asked for the real nnU-Net, not an nnU-Net-style network in this project's trainer. This runs nnU-Net v2
+unchanged (its own planning, preprocessing, 2D configuration and 1000-epoch schedule) with ONE fold whose training and
+validation patients are Paper A's 400 and 50, then scores its test predictions with this project's own code at native
+resolution: per-class Dice, HD95, ASSD and biplane EF (`scripts/nnunet_v2/camus_nnunet.py`; its `--selftest`, run
+first, must print SELFTEST PASS).
+
+nnU-Net goes into its own virtual environment, so it cannot change the packages the other cells use. Its checkpoints
+are written straight to Drive (`MyDrive/Paper1/nnunet_v2/nnUNet_results`), so after a disconnect re-run this cell:
+training continues from nnU-Net's last checkpoint (`--c`, saved every 50 epochs).
+""")
+code(r"""
+if RUN_A5:
+    NNU = '/content/nnunet_env/bin'
+    if not os.path.exists(f'{NNU}/nnUNetv2_train'):
+        !python -m venv --system-site-packages /content/nnunet_env
+        !{NNU}/pip install -q nnunetv2
+    os.environ['nnUNet_raw'] = '/content/nnUNet_raw'
+    os.environ['nnUNet_preprocessed'] = '/content/nnUNet_preprocessed'
+    os.environ['nnUNet_results'] = '/content/drive/MyDrive/Paper1/nnunet_v2/nnUNet_results'
+    os.makedirs(os.environ['nnUNet_results'], exist_ok=True)
+    NN_OUT = f'{RESULTS_DIR}/nnunet_v2'
+    os.makedirs(NN_OUT, exist_ok=True)
+    !python scripts/nnunet_v2/camus_nnunet.py evaluate --camus {DATA_DIR} --pred /content/nnunet_selftest \
+        --out /content/nnunet_selftest.json --selftest
+    if not os.path.exists('/content/nnUNet_raw/Dataset501_CAMUS/dataset.json'):
+        !python scripts/nnunet_v2/camus_nnunet.py prepare --camus {DATA_DIR} --raw /content/nnUNet_raw
+    if not os.path.exists('/content/nnUNet_preprocessed/Dataset501_CAMUS/nnUNetPlans.json'):
+        !{NNU}/nnUNetv2_plan_and_preprocess -d 501 -c 2d --verify_dataset_integrity
+    !python scripts/nnunet_v2/camus_nnunet.py splits --preprocessed /content/nnUNet_preprocessed
+    run = Path(os.environ['nnUNet_results']) / 'Dataset501_CAMUS' / f'{NNUNET_TRAINER}__nnUNetPlans__2d' / 'fold_0'
+    if (run / 'checkpoint_final.pth').exists():
+        print('nnU-Net already trained:', run)
+    else:
+        cont = '--c' if (run / 'checkpoint_latest.pth').exists() else ''
+        !{NNU}/nnUNetv2_train 501 2d 0 -tr {NNUNET_TRAINER} {cont}
+    !cp /content/nnUNet_preprocessed/Dataset501_CAMUS/splits_final.json {NN_OUT}/
+    !cp {run}/../plans.json {NN_OUT}/ 2>/dev/null; cp {run}/training_log_*.txt {NN_OUT}/ 2>/dev/null; true
+    !{NNU}/nnUNetv2_predict -i /content/nnUNet_raw/Dataset501_CAMUS/imagesTs -o {NN_OUT}/pred_test \
+        -d 501 -c 2d -f 0 -tr {NNUNET_TRAINER} -chk checkpoint_final.pth
+    !python scripts/nnunet_v2/camus_nnunet.py evaluate --camus {DATA_DIR} --pred {NN_OUT}/pred_test \
+        --out {NN_OUT}/nnunet_v2_test.json
+    save_to_drive()
+else:
+    print('A5 not requested')
+""")
+md(r"""
+## A6. Pipeline-fault ablation (~4 h)
+
+Paper A's first submission trained with five pipeline faults that were fixed on 2026-11-07. This retrains U-Net V1 and
+TransUNet (seed 42, canonical settings) with each fault put back on its own and with all of them, plus a `none` control
+on this GPU (`data/faults.py`; the faults are switched on through `CAMUS_FAULTS`, so no code differs between runs).
+`transunet_init` applies to TransUNet only. Each run records its faults in `results.json`.
+""")
+code(r"""
+def _with_faults(cond):
+    # The context every training and evaluation call of one fault group runs in.
+    import contextlib
+    @contextlib.contextmanager
+    def ctx():
+        old = os.environ.pop('CAMUS_FAULTS', None)
+        if cond != 'none':
+            os.environ['CAMUS_FAULTS'] = cond
+        try:
+            yield
+        finally:
+            os.environ.pop('CAMUS_FAULTS', None)
+            if old is not None:
+                os.environ['CAMUS_FAULTS'] = old
+    return ctx()
+
+if RUN_A6:
+    for cond in FAULT_CONDITIONS:
+        group = f'r7_fault_{cond}'
+        models = ['transunet'] if cond == 'transunet_init' else FAULT_MODELS
+        args = ['--models', *models, '--seed', 42]
+        with _with_faults(cond):
+            run_group(group, args)
+            save_to_drive()
+            retry_diverged_bf16(group, args)
+else:
+    print('A6 not requested')
+""")
+code(r"""
+# Evaluate each fault group under its own faults: input_scale also changes test-time input, and evaluate_all_models
+# reads the TransUNet encoder each run used from its results.json.
+EF_WORKERS = min(16, os.cpu_count() or 1)
+for cond in FAULT_CONDITIONS:
+    d = Path(RESULTS_DIR) / f'r7_fault_{cond}'
+    if not d.exists() or not any(d.glob('*/results.json')):
+        print(f'skip {d.name} (not trained)'); continue
+    with _with_faults(cond):
+        !python scripts/evaluate_all_models.py --checkpoint_dir {d} --data_dir {DATA_DIR} --pin full
+        !python scripts/yolo/eval_baseline_ef.py --checkpoint-dir {d} --data-dir {DATA_DIR} --pin full \
+            --workers {EF_WORKERS} --out {d}/baseline_ef_native.json
+save_to_drive()
+""")
+md(r"""
+## A7. EchoNet-Dynamic external validation (~30 min)
+
+Upload EchoNet-Dynamic to Drive so that `ECHONET_DIR` (section 0.3) holds `FileList.csv`, `VolumeTracings.csv` and
+`Videos/`. The nine canonical models are scored on its 1,277 TEST videos without retraining: LV Dice and HD95 (pixels)
+against the expert tracings at ED and ES, and single-plane EF against the tracing EF and the recorded EF. The input
+orientation is fixed beforehand on 40 TRAIN videos (`scripts/echonet_external.py`).
+""")
+code(r"""
+canon = Path(RESULTS_DIR) / 'r1_canonical'
+if not ECHONET_DIR or not os.path.exists(f'{ECHONET_DIR}/FileList.csv'):
+    print(f'A7 skipped: no EchoNet-Dynamic at {ECHONET_DIR}')
+elif len(list(canon.glob('*/best_model.pth'))) != 9:
+    print('A7 skipped: r1_canonical weights are not here; run scripts/echonet_external.py on your PC instead')
+else:
+    !mkdir -p {RESULTS_DIR}/echonet
+    !python scripts/echonet_external.py --echonet {ECHONET_DIR} --checkpoint_dir {canon} \
+        --out {RESULTS_DIR}/echonet/echonet_r1_canonical.json
+    save_to_drive()
+""")
+md("## A8. Check Paper A's new groups before downloading")
+code("final_check(RESULTS_DIR, A_SESSIONS + FAULT_SESSIONS)")
 md(r"""
 Then download from **Drive `MyDrive/Paper1/results_fixed`** into `D:\Papers\Paper1\results_fixed`:
-`paper_a_review/native_dice.json`, `paper_a_review/fig_qualitative.*`, and, if A2 ran, the folders `r2b_seed1`,
-`r2b_seed2` and `session_out/r2b_seed*`. Claude then adds them to Paper A's tables and text.
+`paper_a_review/`, `nnunet_v2/` (the JSON files and `pred_test/` if you want the masks), `echonet/`, every
+`<group>/evaluation_val/`, the folders `r7_fault_*`, and, if A2 ran, `r2b_seed1`, `r2b_seed2` and
+`session_out/r2b_seed*`. The `.pth` weights are not needed for the papers. Claude then adds them to Paper A.
 """)
 
 # ---------------------------------------------------------------------------------------------------------------
@@ -180,6 +346,9 @@ code(D[6])                                   # flags
 code(D[16])                                  # preflight --need-mamba
 code(D[18])                                  # base controls present
 for i in range(19, 30):                      # R3, R4, R5, R6
+    if "R3_ARGS = ['--models'" in D[i]:      # one line, so a dry run can replace it (--set R3_ARGS=...)
+        code(take(i, ("'fpn',\n           '--param_matched'", "'fpn', '--param_matched'")))
+        continue
     code(D[i]) if SRC['cells'][i]['cell_type'] == 'code' else md(
         take(i, ("to `SESSIONS` in\nsection 3", "to `D_SESSIONS` in\nsection 0.3"))
         if i == 28 else D[i].replace('## 5. Training', '## D1. Training'))
@@ -198,9 +367,9 @@ md(take(38,
          "3. Run section 4.",
          "2. Run Section 0 again (0.1 to 0.5), and for Part D also D0.\n"
          "3. In 0.5,"),
-        ("(e.g. the R1 cell)", "(e.g. the A2 or R4 cell)")))
+        ("(e.g. the R1 cell)", "(e.g. the A6 or R4 cell)")))
 code(take(39, ("for g in REUSED + SESSIONS + ['r6_swin_replicate']:",
-               "for g in REUSED + A_SESSIONS + D_SESSIONS + ['r6_swin_replicate']:")))
+               "for g in REUSED + A_SESSIONS + FAULT_SESSIONS + D_SESSIONS + ['r6_swin_replicate']:")))
 
 nb = {'cells': cells, 'metadata': SRC['metadata'], 'nbformat': SRC['nbformat'], 'nbformat_minor': SRC['nbformat_minor']}
 for c in nb['cells']:   # store sources as line lists, as Jupyter does

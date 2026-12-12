@@ -224,9 +224,12 @@ class MambaCascadedUpsampler(nn.Module):
         return x
 
 
-class MambaTransUNet(nn.Module):
+class LegacyMambaTransUNet(nn.Module):
     """
-    Mamba-TransUNet: Hybrid CNN-Transformer-Mamba for segmentation.
+    The SSM TransUNet used before 2026-12-12, kept only to load its checkpoints.
+
+    It does NOT share the base TransUNet's design: torchvision ResNet-50 (ImageNet-1k, four stages, tokens at
+    1/32), a randomly initialised ViT and its own upsampler. ``MambaTransUNet`` below replaces it.
     
     Architecture:
     - ResNet CNN encoder for local feature extraction
@@ -437,13 +440,13 @@ class MambaTransUNet(nn.Module):
 
 
 # Convenience functions
-def mamba_transunet_small(
+def _legacy_mamba_transunet_small(
     in_channels: int = 1,
     num_classes: int = 4,
     mamba_type: str = 'vmamba'
-) -> MambaTransUNet:
+) -> 'LegacyMambaTransUNet':
     """Small Mamba-TransUNet with ResNet18 backbone."""
-    return MambaTransUNet(
+    return LegacyMambaTransUNet(
         in_channels, num_classes,
         backbone='resnet18',
         embed_dim=512,
@@ -453,13 +456,13 @@ def mamba_transunet_small(
     )
 
 
-def mamba_transunet_base(
+def _legacy_mamba_transunet_base(
     in_channels: int = 1,
     num_classes: int = 4,
     mamba_type: str = 'vmamba'
-) -> MambaTransUNet:
+) -> 'LegacyMambaTransUNet':
     """Standard Mamba-TransUNet with ResNet50 backbone."""
-    return MambaTransUNet(
+    return LegacyMambaTransUNet(
         in_channels, num_classes,
         backbone='resnet50',
         embed_dim=768,
@@ -469,13 +472,13 @@ def mamba_transunet_base(
     )
 
 
-def mamba_transunet_large(
+def _legacy_mamba_transunet_large(
     in_channels: int = 1,
     num_classes: int = 4,
     mamba_type: str = 'vmamba'
-) -> MambaTransUNet:
+) -> 'LegacyMambaTransUNet':
     """Large Mamba-TransUNet with ResNet101 backbone."""
-    return MambaTransUNet(
+    return LegacyMambaTransUNet(
         in_channels, num_classes,
         backbone='resnet101',
         embed_dim=1024,
@@ -485,20 +488,127 @@ def mamba_transunet_large(
     )
 
 
-if __name__ == '__main__':
-    # Test the model
-    model = MambaTransUNet(
-        in_channels=1, num_classes=4,
-        img_size=256,
-        backbone='resnet50',
-        embed_dim=768,
-        mamba_type='vmamba',
-        pretrained=False  # For testing
-    )
-    print(f"Mamba-TransUNet Parameters: {model.count_parameters():,}")
-    
-    x = torch.randn(2, 1, 256, 256)
-    y = model(x)
-    
-    print(f"Input shape: {x.shape}")
-    print(f"Output shape: {y.shape}")
+class _SSMViTBlock(nn.Module):
+    """A pretrained TransUNet ViT block with a gated SSM branch after it (the 'encoder' position).
+
+    The wrapped block keeps its pretrained attention and MLP; the SSM branch reads the tokens as an H x W map,
+    exactly as ``MambaViTBlock`` does, and is added through a learned gate.
+    """
+
+    def __init__(self, block: nn.Module, dim: int, mamba_type: str, d_state: int, ln_eps: float):
+        super().__init__()
+        self.block = block
+        self.norm3 = nn.LayerNorm(dim, eps=ln_eps)
+        self.mamba = create_mamba_block(variant=mamba_type, dim=dim, d_state=d_state)
+        self.gate = nn.Parameter(torch.zeros(1))
+
+    def forward(self, x: torch.Tensor, H: int, W: int) -> torch.Tensor:
+        x = self.block(x)
+        B, N, C = x.shape
+        spatial = self.norm3(x).transpose(1, 2).reshape(B, C, H, W)
+        out = self.mamba(spatial).flatten(2).transpose(1, 2)
+        return x + torch.sigmoid(self.gate) * out
+
+
+class MambaTransUNet(nn.Module):
+    """SSM TransUNet built on the base TransUNet itself (since 2026-12-12).
+
+    The network is the base ``TransUNet`` with ``encoder='hybrid'``: the timm R50+ViT-B/16 checkpoint
+    (ImageNet-21k), ResNet-50 stages (3, 4, 9), 12 pretrained ViT blocks on 1/16 tokens (16 x 16 at 256 px), the
+    Conv1x1 projection and the cascaded decoder. SSM modules are added at up to three positions:
+
+      encoder     a gated SSM branch after every ViT block (``_SSMViTBlock``);
+      skip        an SSM skip connection on each of the three CNN skips (x2, x1, x0) before its decoder block;
+      bottleneck  a two-block ``MambaBottleneck`` on the 768-channel token map before the projection.
+
+    With all three positions off the model is exactly the base TransUNet (same modules, same names, same
+    pretrained initialisation), so base-against-SSM isolates the SSM modules.
+    """
+
+    def __init__(
+        self,
+        in_channels: int = 1,
+        num_classes: int = 4,
+        img_size: int = 256,
+        mamba_type: Literal['mamba', 'mamba2', 'vmamba'] = 'vmamba',
+        d_state: int = 16,
+        pretrained: bool = True,
+        mamba_in_encoder: bool = True,
+        mamba_in_skip: bool = True,
+        mamba_in_bottleneck: bool = True,
+        vit_layers: int = 12,
+        drop_rate: float = 0.1,
+    ):
+        super().__init__()
+        from models.base.transunet import TransUNet
+
+        self.mamba_positions = tuple(
+            p for p, on in (('encoder', mamba_in_encoder),
+                            ('skip', mamba_in_skip),
+                            ('bottleneck', mamba_in_bottleneck)) if on)
+        self.mamba_in_encoder = mamba_in_encoder
+        self.mamba_in_skip = mamba_in_skip
+        self.mamba_in_bottleneck = mamba_in_bottleneck
+        self.mamba_type = mamba_type
+        self.img_size = img_size
+
+        base = TransUNet(in_channels=in_channels, num_classes=num_classes, img_size=img_size,
+                         pretrained=pretrained, vit_layers=vit_layers, drop_rate=drop_rate, encoder='hybrid')
+        self.encoder_kind = base.encoder_kind
+        self.skip_channels = base.skip_channels
+        self.encoder = base.encoder
+        self.transformer = base.transformer
+        self.trans_proj = base.trans_proj
+        self.decoder3, self.decoder2 = base.decoder3, base.decoder2
+        self.decoder1, self.decoder0 = base.decoder1, base.decoder0
+        self.final_conv = base.final_conv
+
+        dim = self.transformer.embed_dim
+        ln_eps = self.transformer.norm.eps
+        if mamba_in_encoder:
+            for i, layer in enumerate(self.transformer.layers):
+                self.transformer.layers[i] = _SSMViTBlock(layer, dim, mamba_type, d_state, ln_eps)
+        if mamba_in_bottleneck:
+            self.mamba_bottleneck = MambaBottleneck(dim=dim, mamba_type=mamba_type, depth=2, d_state=d_state)
+        if mamba_in_skip:
+            # Skips in decoder order: x2 (512 ch, /8), x1 (256 ch, /4), x0 (64 ch, /2).
+            self.mamba_skips = nn.ModuleList([
+                MambaSkipConnection(encoder_channels=c, mamba_type=mamba_type, d_state=d_state)
+                for c in (self.skip_channels[2], self.skip_channels[1], self.skip_channels[0])])
+
+    def _transformer(self, tokens: torch.Tensor, H: int, W: int) -> torch.Tensor:
+        # VisionTransformer.forward, with the token grid passed to the SSM-wrapped blocks.
+        t = self.transformer
+        x = t.pos_drop(t.pos_encoding(t.proj(tokens)))
+        for layer in t.layers:
+            if self.mamba_in_encoder:
+                x = layer(x, H, W)
+            elif t.gradient_checkpointing and self.training:
+                x = torch.utils.checkpoint.checkpoint(layer, x, use_reentrant=False)
+            else:
+                x = layer(x)
+        return t.norm(x)
+
+    def forward(self, x: torch.Tensor) -> torch.Tensor:
+        H_in, W_in = x.shape[2:]
+        x0, x1, x2, x3 = self.encoder(x)
+        B, _, H, W = x3.shape
+        tokens = self._transformer(x3.flatten(2).transpose(1, 2), H, W)
+        f = tokens.transpose(1, 2).reshape(B, -1, H, W)
+        if self.mamba_in_bottleneck:
+            f = self.mamba_bottleneck(f)
+        f = self.trans_proj(f)
+        skips = [x2, x1, x0]
+        if self.mamba_in_skip:
+            skips = [m(s) for m, s in zip(self.mamba_skips, skips)]
+        f = self.decoder3(f, skips[0])
+        f = self.decoder2(f, skips[1])
+        f = self.decoder1(f, skips[2])
+        f = self.decoder0(f, None)
+        out = self.final_conv(f)
+        if out.shape[2:] != (H_in, W_in):
+            out = F.interpolate(out, size=(H_in, W_in), mode='bilinear', align_corners=True)
+        return out
+
+    def count_parameters(self) -> int:
+        return sum(p.numel() for p in self.parameters() if p.requires_grad)

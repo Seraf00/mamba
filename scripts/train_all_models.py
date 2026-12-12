@@ -686,6 +686,12 @@ def train_single_model(
         model_kwargs['mamba_type'] = mamba_type
     # Apply extra kwargs (e.g., base_features for param-matched models)
     model_kwargs.update(model_config.get('extra_kwargs', {}))
+    from data.faults import active_faults
+    faults = active_faults()
+    if 'transunet_init' in faults and model_name == 'transunet':
+        # The fault ablation: TransUNet as built before 2026-11-07 (data/faults.py).
+        model_kwargs['encoder'] = 'bit'
+        model_config.setdefault('extra_kwargs', {})['encoder'] = 'bit'
 
     model = get_model(model_name, **model_kwargs)
     model = model.to(device)
@@ -877,6 +883,8 @@ def train_single_model(
         # Precision this model trained under -- the canonical sessions are all
         # float16, so any bfloat16 row is a deviation to state in Methods.
         'amp_dtype': args.amp_dtype if args.mixed_precision else 'float32',
+        # Pipeline faults deliberately reintroduced for the fault ablation; empty for every normal run.
+        'faults': sorted(faults),
         'final_train_loss': float(history.get('train_loss', [0])[-1]) if history.get('train_loss') else None,
         'final_val_loss': float(history.get('val_loss', [0])[-1]) if history.get('val_loss') else None,
         **efficiency_results

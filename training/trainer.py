@@ -114,6 +114,8 @@ class Trainer:
         
         # Metrics
         self.metrics = SegmentationMetrics(num_classes=4)
+        from data.faults import active_faults
+        self._soft_select = 'soft_select' in active_faults()
         
         # State
         self.current_epoch = 0
@@ -473,7 +475,8 @@ class Trainer:
                 
                 # Hard labels, so that the "best" checkpoint is chosen on the Dice that is reported.
                 # Passing logits made this a softmax (soft) Dice until 2026-11-07.
-                self.metrics.update(outputs.argmax(dim=1), masks)
+                # CAMUS_FAULTS=soft_select restores the old soft selection for the fault ablation.
+                self.metrics.update(outputs if self._soft_select else outputs.argmax(dim=1), masks)
         
         avg_loss = total_loss / num_batches
         metrics = self.metrics.compute()
