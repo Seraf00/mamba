@@ -104,6 +104,7 @@ code(take(11,
            "ECHONET_DIR = '/content/drive/MyDrive/EchoNet-Dynamic'\n"
            "# PART A, A5: nnU-Net v2's own trainer; 'nnUNetTrainer' is the official 1000-epoch schedule.\n"
            "NNUNET_TRAINER = 'nnUNetTrainer'\n"
+           "RUN_A2 = True   # optional: seeds 1, 2 of the four single-seed models (~12 h)\n"
            "RUN_A5 = True   # official nnU-Net v2\n"
            "RUN_A6 = True   # fault ablation\n"
            "# PART D: the SSM study. Add 'r6_swin_replicate' here if you run R6.\n"
@@ -180,10 +181,9 @@ md(r"""
 Swin-UNet, FPN-UNet, UNet-V2 and DenseContextU-Net were trained at seed 42 only. Measured at seed 42 on this GPU:
 FPN-UNet ~2.5 h and DenseContextU-Net ~2.7 h per run, the other two ~20-25 min, so about 6 h per seed. FPN-UNet's
 FP16 run diverged at seed 42; the retry cell retrains any diverged run in bfloat16 and skips the rest in seconds.
-Set `RUN_A2 = True` to run it.
+It runs when `RUN_A2 = True` in section 0.3 (the default); set it to False there to skip it.
 """)
 code(r"""
-RUN_A2 = False
 if RUN_A2:
     for seed in (1, 2):
         group = f'r2b_seed{seed}'
