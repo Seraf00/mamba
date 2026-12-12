@@ -43,7 +43,7 @@ Choose **Runtime > Change runtime type > G4 (RTX PRO 6000)**, the GPU every earl
 | **A1** | A (CNN/Transformer benchmark, CBM) | Native-grid Dice for the nine models, the qualitative figure with the *nnU-Net-style* label, and the validation-split evaluation | ~30 min | Paper A's `r1_canonical` checkpoints on Drive |
 | **A2** | A | *Optional.* Seeds 1 and 2 for the four single-seed models (Swin-UNet, FPN-UNet, UNet-V2, DenseContextU-Net), so all nine have three seeds | ~12 h | nothing else |
 | **A3** | A | Evaluation of A2 (test metrics, native EF, quality strata) | ~30 min | A2 |
-| **A5** | A | Official nnU-Net v2 (2D, 1000 epochs) on Paper A's split | not timed; nnU-Net prints its epoch time | nothing else |
+| **A5** | A | Official nnU-Net v2 (2D) on Paper A's split: its 100-epoch variant first, then the official 1000-epoch schedule | ~1-1.5 h + ~8-14 h (estimated; nnU-Net prints its epoch time) | nothing else |
 | **A6** | A | Pipeline-fault ablation: U-Net V1 and TransUNet under 7 fault conditions, then their evaluation | ~4 h | nothing else |
 | **A7** | A | EchoNet-Dynamic external validation of the nine canonical models | ~30 min | EchoNet-Dynamic on Drive at `ECHONET_DIR` |
 | **A8** | A | Final check of every Paper A group, then the download list | minutes | A1-A7 |
@@ -102,8 +102,9 @@ code(take(11,
            "FAULT_SESSIONS = [f'r7_fault_{c}' for c in FAULT_CONDITIONS]\n"
            "# PART A, A7: EchoNet-Dynamic on Drive (FileList.csv, VolumeTracings.csv, Videos/). None = skip A7.\n"
            "ECHONET_DIR = '/content/drive/MyDrive/EchoNet-Dynamic'\n"
-           "# PART A, A5: nnU-Net v2's own trainer; 'nnUNetTrainer' is the official 1000-epoch schedule.\n"
-           "NNUNET_TRAINER = 'nnUNetTrainer'\n"
+           "# PART A, A5: nnU-Net v2's own trainers, run in this order. nnUNetTrainer_100epochs is nnU-Net's shipped\n"
+           "# 100-epoch variant (25,000 steps, close to the baselines' 20,000); nnUNetTrainer is the official 1000 epochs.\n"
+           "NNUNET_TRAINERS = ['nnUNetTrainer_100epochs', 'nnUNetTrainer']\n"
            "RUN_A2 = True   # optional: seeds 1, 2 of the four single-seed models (~12 h)\n"
            "RUN_A5 = True   # official nnU-Net v2\n"
            "RUN_A6 = True   # fault ablation\n"
@@ -134,7 +135,7 @@ Paper A's main training is finished; these cells add what the review asked for. 
 | A1 | native-grid Dice, Figure 4, validation-split evaluation | ~30 min | `paper_a_review/`, `<group>/evaluation_val/` |
 | A2 | seeds 1, 2 of four single-seed models (optional) | ~12 h | `r2b_seed1`, `r2b_seed2` |
 | A3 | evaluation of A2 | ~30 min | in those folders |
-| A5 | official nnU-Net v2 on Paper A's split | not timed: 1000 epochs; nnU-Net prints its epoch time | `nnunet_v2/` |
+| A5 | official nnU-Net v2 on Paper A's split: 100 epochs, then the official 1000 | estimated ~1-1.5 h + ~8-14 h; nnU-Net prints its epoch time | `nnunet_v2/` |
 | A6 | pipeline-fault ablation, 2 models x 7 conditions | ~4 h (U-Net V1 15 min, TransUNet 25 min per run at seed 42) | `r7_fault_*` |
 | A7 | EchoNet-Dynamic external validation (needs the dataset on Drive) | ~30 min | `echonet/` |
 | A8 | check, then download | | |
@@ -206,10 +207,21 @@ md(r"""
 ## A5. Official nnU-Net v2 on Paper A's split
 
 The review asked for the real nnU-Net, not an nnU-Net-style network in this project's trainer. This runs nnU-Net v2
-unchanged (its own planning, preprocessing, 2D configuration and 1000-epoch schedule) with ONE fold whose training and
-validation patients are Paper A's 400 and 50, then scores its test predictions with this project's own code at native
-resolution: per-class Dice, HD95, ASSD and biplane EF (`scripts/nnunet_v2/camus_nnunet.py`; its `--selftest`, run
-first, must print SELFTEST PASS).
+unchanged (its own planning, preprocessing and 2D configuration) with ONE fold whose training and validation patients
+are Paper A's 400 and 50, then scores its test predictions with this project's own code at native resolution:
+per-class Dice, HD95, ASSD and biplane EF (`scripts/nnunet_v2/camus_nnunet.py`; its `--selftest`, run first, must
+print SELFTEST PASS).
+
+Two of nnU-Net's own trainers run, one after the other (`NNUNET_TRAINERS`, section 0.3):
+
+| Trainer | Epochs x steps | Why |
+|---|---|---|
+| `nnUNetTrainer_100epochs` | 100 x 250 = 25,000 | nnU-Net's shipped 100-epoch variant, close to the baselines' 100 x 200 = 20,000 steps: separates the method from the training length. Runs first, so the whole pipeline is proven in ~1-1.5 h |
+| `nnUNetTrainer` | 1000 x 250 = 250,000 | the official schedule, the comparison the review asked for |
+
+Results: `nnunet_v2/<trainer>/nnunet_v2_test.json` (and its training log); the test predictions are kept on Drive in
+`MyDrive/Paper1/nnunet_v2/pred_test_<trainer>/`. nnU-Net compiles its network with `torch.compile` by default; if
+training fails at its very first step, add `os.environ['nnUNet_compile'] = 'f'` before the cell and re-run it.
 
 nnU-Net goes into its own virtual environment, so it cannot change the packages the other cells use. Its checkpoints
 are written straight to Drive (`MyDrive/Paper1/nnunet_v2/nnUNet_results`), so after a disconnect re-run this cell:
@@ -234,19 +246,25 @@ if RUN_A5:
     if not os.path.exists('/content/nnUNet_preprocessed/Dataset501_CAMUS/nnUNetPlans.json'):
         !{NNU}/nnUNetv2_plan_and_preprocess -d 501 -c 2d --verify_dataset_integrity
     !python scripts/nnunet_v2/camus_nnunet.py splits --preprocessed /content/nnUNet_preprocessed
-    run = Path(os.environ['nnUNet_results']) / 'Dataset501_CAMUS' / f'{NNUNET_TRAINER}__nnUNetPlans__2d' / 'fold_0'
-    if (run / 'checkpoint_final.pth').exists():
-        print('nnU-Net already trained:', run)
-    else:
-        cont = '--c' if (run / 'checkpoint_latest.pth').exists() else ''
-        !{NNU}/nnUNetv2_train 501 2d 0 -tr {NNUNET_TRAINER} {cont}
     !cp /content/nnUNet_preprocessed/Dataset501_CAMUS/splits_final.json {NN_OUT}/
-    !cp {run}/../plans.json {NN_OUT}/ 2>/dev/null; cp {run}/training_log_*.txt {NN_OUT}/ 2>/dev/null; true
-    !{NNU}/nnUNetv2_predict -i /content/nnUNet_raw/Dataset501_CAMUS/imagesTs -o {NN_OUT}/pred_test \
-        -d 501 -c 2d -f 0 -tr {NNUNET_TRAINER} -chk checkpoint_final.pth
-    !python scripts/nnunet_v2/camus_nnunet.py evaluate --camus {DATA_DIR} --pred {NN_OUT}/pred_test \
-        --out {NN_OUT}/nnunet_v2_test.json
-    save_to_drive()
+    for tr in NNUNET_TRAINERS:
+        print(f'\n===== {tr} =====')
+        run = Path(os.environ['nnUNet_results']) / 'Dataset501_CAMUS' / f'{tr}__nnUNetPlans__2d' / 'fold_0'
+        if (run / 'checkpoint_final.pth').exists():
+            print('already trained:', run)
+        else:
+            cont = '--c' if (run / 'checkpoint_latest.pth').exists() else ''
+            !{NNU}/nnUNetv2_train 501 2d 0 -tr {tr} {cont}
+        out = f'{NN_OUT}/{tr}'
+        pred = f'/content/drive/MyDrive/Paper1/nnunet_v2/pred_test_{tr}'
+        os.makedirs(out, exist_ok=True)
+        # nnU-Net's own log is .txt, which the Drive sync skips; one file per (re)start, joined in order.
+        !cp {run}/../plans.json {out}/ && cat {run}/training_log_*.txt > {out}/nnunet_training.log
+        !{NNU}/nnUNetv2_predict -i /content/nnUNet_raw/Dataset501_CAMUS/imagesTs -o {pred} \
+            -d 501 -c 2d -f 0 -tr {tr} -chk checkpoint_final.pth
+        !python scripts/nnunet_v2/camus_nnunet.py evaluate --camus {DATA_DIR} --pred {pred} \
+            --out {out}/nnunet_v2_test.json --label "nnU-Net v2 ({tr}, 2d, fold 0 = Paper A train/val split)"
+        save_to_drive()
 else:
     print('A5 not requested')
 """)

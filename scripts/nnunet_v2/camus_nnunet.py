@@ -157,7 +157,7 @@ def evaluate(a):
             masks[(pid, v, p)] = ((pr == 1).astype(np.uint8), tuple(sp))
     ef = ef_for(masks, gt_ef, use_largest_cc=True)
     mean = lambda key: float(np.nanmean([[f[key][c] for c in CLASSES] for f in frames]))
-    res = {'model': 'nnU-Net v2 (official, 2d, fold 0 = Paper A train/val split)',
+    res = {'model': a.label,
            'n_frames': len(frames), 'dice_mean_native': mean('dice'), 'hd95_mean_mm': mean('hd95'),
            'assd_mean_mm': mean('assd'), 'ef': ef, '_ef_orientation': EF_ORIENTATION,
            'selftest': bool(a.selftest), 'per_frame': frames}
@@ -185,6 +185,8 @@ def main():
     p.add_argument('--pred', required=True)
     p.add_argument('--out', required=True)
     p.add_argument('--selftest', action='store_true')
+    p.add_argument('--label', default='nnU-Net v2 (nnUNetTrainer, 2d, fold 0 = Paper A train/val split)',
+                   help='name stored in the output JSON, e.g. which nnU-Net trainer produced the predictions')
     a = ap.parse_args()
     {'prepare': prepare, 'splits': splits, 'evaluate': evaluate}[a.cmd](a)
 
