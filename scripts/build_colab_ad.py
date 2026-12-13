@@ -350,7 +350,7 @@ md("## A8. Check Paper A's new groups before downloading")
 code("final_check(RESULTS_DIR, A_SESSIONS)\n# The fault groups need no quality strata (they feed only the fault table).\nfinal_check(RESULTS_DIR, FAULT_SESSIONS, quality=False)")
 md(r"""
 Then download from **Drive `MyDrive/Paper1/results_fixed`** into `D:\Papers\Paper1\results_fixed`:
-`paper_a_review/`, `nnunet_v2/` (the JSON files and `pred_test/` if you want the masks), `echonet/`, every
+`paper_a_review/`, `nnunet_v2/` (one folder of JSON files per nnU-Net trainer; the test masks are in Drive `MyDrive/Paper1/nnunet_v2/pred_test_<trainer>/` if you want them), `echonet/`, every
 `<group>/evaluation_val/`, the folders `r7_fault_*`, and, if A2 ran, `r2b_seed1`, `r2b_seed2` and
 `session_out/r2b_seed*`. The `.pth` weights are not needed for the papers. Claude then adds them to Paper A.
 """)
