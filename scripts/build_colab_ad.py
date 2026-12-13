@@ -114,6 +114,13 @@ md("## 0.4 Helpers")
 code(D[12])                                  # run_group, Drive sync, offload
 _fc = D[36].rstrip()
 assert _fc.endswith('final_check(RESULTS_DIR, SESSIONS)')
+# The fault groups (A6) feed only the fault table: Dice/HD95/EF, no quality strata. quality=False skips that check.
+for _o, _n in (("def final_check(results_dir, sessions, session_out=None):",
+                "def final_check(results_dir, sessions, session_out=None, quality=True):"),
+               ("        if not (sess_out / s / 'quality_stratified.json').exists():",
+                "        if quality and not (sess_out / s / 'quality_stratified.json').exists():")):
+    assert _fc.count(_o) == 1, _o
+    _fc = _fc.replace(_o, _n)
 code(D[13] + '\n\n' + _fc[:-len('final_check(RESULTS_DIR, SESSIONS)')].rstrip())   # retry + final_check
 md("## 0.5 Start of every session\n\nRestore pulls earlier progress back from Drive, preflight checks the machine, "
    "and the fix check confirms that this runtime trains with the corrected code.")
@@ -340,7 +347,7 @@ else:
     save_to_drive()
 """)
 md("## A8. Check Paper A's new groups before downloading")
-code("final_check(RESULTS_DIR, A_SESSIONS + FAULT_SESSIONS)")
+code("final_check(RESULTS_DIR, A_SESSIONS)\n# The fault groups need no quality strata (they feed only the fault table).\nfinal_check(RESULTS_DIR, FAULT_SESSIONS, quality=False)")
 md(r"""
 Then download from **Drive `MyDrive/Paper1/results_fixed`** into `D:\Papers\Paper1\results_fixed`:
 `paper_a_review/`, `nnunet_v2/` (the JSON files and `pred_test/` if you want the masks), `echonet/`, every
