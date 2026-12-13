@@ -33,18 +33,30 @@ Mamba2 = None  # type: ignore
 selective_scan_fn = None  # type: ignore
 mamba_chunk_scan_combined = None  # type: ignore
 
+# MAMBA_REQUIRE_CUDA=1 forbids every fallback to the pure-PyTorch scan: a missing kernel or a kernel error
+# raises instead of silently switching implementation (Part D of the Colab notebook sets it).
+REQUIRE_CUDA = os.environ.get('MAMBA_REQUIRE_CUDA', '').strip().lower() in ('1', 'true', 'yes')
+
+
+def _no_fallback(what, err=None):
+    if REQUIRE_CUDA:
+        raise RuntimeError(f'MAMBA_REQUIRE_CUDA=1: {what}; refusing the PyTorch fallback') from err
+
+
 try:
     from mamba_ssm import Mamba, Mamba2
     from mamba_ssm.ops.selective_scan_interface import selective_scan_fn
     MAMBA_AVAILABLE = True
-except ImportError:
+except ImportError as _e:
+    _no_fallback(f'mamba_ssm cannot be imported ({_e})', _e)
     print("Warning: mamba_ssm not installed. Using pure PyTorch implementation (slower).")
 
 # Try to import Mamba2's chunk scan (SSD algorithm) for CUDA acceleration
 try:
     from mamba_ssm.ops.triton.ssd_combined import mamba_chunk_scan_combined
     MAMBA2_CUDA_AVAILABLE = True
-except ImportError:
+except ImportError as _e:
+    _no_fallback(f'mamba_chunk_scan_combined cannot be imported ({_e})', _e)
     mamba_chunk_scan_combined = None
     print("Note: mamba_chunk_scan_combined not available, Mamba2 will use PyTorch fallback.")
 
@@ -150,6 +162,8 @@ class MambaBlock(nn.Module):
         self.d_inner = int(dim * expand)
         self.dt_rank = int(math.ceil(dim / 16) if dt_rank == "auto" else dt_rank)
         self.use_fast_path = use_fast_path and MAMBA_AVAILABLE and selective_scan_fn is not None and Mamba is not None
+        if not self.use_fast_path:
+            _no_fallback('MambaBlock without the mamba_ssm kernels')
         
         # If we can use the native Mamba implementation, do so
         if self.use_fast_path:
@@ -169,7 +183,8 @@ class MambaBlock(nn.Module):
                 )
                 # Flag that we're using native implementation
                 self._use_native = True
-            except:
+            except Exception as e:
+                _no_fallback(f'native Mamba could not be built ({e})', e)
                 # Fall back to manual implementation
                 self._use_native = False
         else:
@@ -248,6 +263,7 @@ class MambaBlock(nn.Module):
             try:
                 output = self.mamba_native(x)  # type: ignore
             except (RuntimeError, IndexError, KeyError) as e:
+                _no_fallback(f'native Mamba failed ({type(e).__name__}: {e})', e)
                 # Triton kernel compilation can fail, fall back to manual implementation
                 print(f"Warning: Native Mamba failed ({type(e).__name__}: {e}), falling back to manual implementation")
                 self._use_native = False
@@ -485,6 +501,8 @@ class Mamba2Block(nn.Module):
         self.expand = expand
         self.d_inner = int(dim * expand)
         self.use_fast_path = use_fast_path and MAMBA_AVAILABLE and Mamba2 is not None
+        if not self.use_fast_path:
+            _no_fallback('Mamba2Block without the mamba_ssm kernels')
         
         # Auto-compute optimal n_heads for headdim=64 (Mamba2 preferred)
         # Mamba2 works best with headdim of 64 or 128
@@ -529,6 +547,7 @@ class Mamba2Block(nn.Module):
                 self._use_native = True
                 # DON'T return early - always initialize manual components as fallback
             except Exception as e:
+                _no_fallback(f'native Mamba2 could not be built ({e})', e)
                 print(f"Warning: Could not load native Mamba2 ({e}), using manual implementation")
                 self._use_native = False
         else:
@@ -596,6 +615,7 @@ class Mamba2Block(nn.Module):
                     output = rearrange(output, 'b (h w) c -> b c h w', h=H, w=W)
                 return output
             except (RuntimeError, IndexError, KeyError) as e:
+                _no_fallback(f'native Mamba2 failed ({type(e).__name__}: {e})', e)
                 # Triton kernel compilation can fail, fall back to manual implementation
                 print(f"Warning: Native Mamba2 failed ({type(e).__name__}: {e}), falling back to manual implementation")
                 self._use_native = False
@@ -714,6 +734,7 @@ class Mamba2Block(nn.Module):
                 )
                 return y.to(x.dtype)
             except Exception as e:
+                _no_fallback(f'mamba_chunk_scan_combined failed ({e})', e)
                 # Fall back to PyTorch on any error
                 if not hasattr(self, '_cuda_warning_shown'):
                     print(f"Warning: mamba_chunk_scan_combined failed ({e}), using PyTorch fallback")
@@ -838,7 +859,9 @@ class SS2D(nn.Module):
         self.d_inner = int(dim * expand)
         self.dt_rank = int(math.ceil(dim / 16) if dt_rank == "auto" else dt_rank)
         self.use_fast_path = use_fast_path and MAMBA_AVAILABLE
-        
+        if not self.use_fast_path:
+            _no_fallback('VMamba scan without the mamba_ssm kernels')
+
         # Number of scan directions
         self.K = 4  # 4 directions for cross-scan
         
@@ -1075,6 +1098,7 @@ class SS2D(nn.Module):
                 return y
                 
             except Exception as e:
+                _no_fallback(f'selective_scan_fn failed ({e})', e)
                 # Fall back to PyTorch on any error
                 if not hasattr(self, '_cuda_warning_shown'):
                     print(f"Warning: selective_scan_fn failed ({e}), using PyTorch fallback")

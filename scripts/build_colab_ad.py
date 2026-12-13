@@ -238,8 +238,11 @@ code(r"""
 if RUN_A5:
     NNU = '/content/nnunet_env/bin'
     if not os.path.exists(f'{NNU}/nnUNetv2_train'):
-        !python -m venv --system-site-packages /content/nnunet_env
-        !{NNU}/pip install -q nnunetv2
+        # Colab's Python has no ensurepip, so the venv is made without pip and the system pip installs into it.
+        !python -m venv --clear --without-pip --system-site-packages /content/nnunet_env
+        !python -m pip --python {NNU}/python install -q nnunetv2
+    if not os.path.exists(f'{NNU}/nnUNetv2_train'):
+        raise RuntimeError('nnU-Net v2 did not install; see the pip output above')
     os.environ['nnUNet_raw'] = '/content/nnUNet_raw'
     os.environ['nnUNet_preprocessed'] = '/content/nnUNet_preprocessed'
     os.environ['nnUNet_results'] = '/content/drive/MyDrive/Paper1/nnunet_v2/nnUNet_results'
@@ -366,7 +369,11 @@ Trains Paper D's SSM arms and controls with the same corrected code as Paper A's
 Any arm whose FP16 run diverges is retrained in bfloat16 by the cell after its group.
 """)
 md("## D0. SSM setup (every session that runs Part D)")
-code(take(4, ("needed by every group in this notebook", "needed by every Part D group; Part A does not use it")))
+code(take(4, ("needed by every group in this notebook", "needed by every Part D group; Part A does not use it"))
+     + "\n# Never fall back to the pure-PyTorch scan: a missing or failing kernel stops the run instead (every\n"
+       "# training/evaluation process started after this line inherits it). Part A must not set it.\n"
+       "os.environ['MAMBA_REQUIRE_CUDA'] = '1'\n"
+       "!MAMBA_REQUIRE_CUDA=1 python -c \"import models.modules.mamba_block as m; print('mamba kernels OK:', m.MAMBA_AVAILABLE, m.MAMBA2_CUDA_AVAILABLE, m.VMAMBA_CUDA_AVAILABLE)\"\n")
 code(D[6])                                   # flags
 code(D[16])                                  # preflight --need-mamba
 code(D[18])                                  # base controls present
