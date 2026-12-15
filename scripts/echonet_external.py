@@ -99,12 +99,24 @@ def from_model(pred: np.ndarray, o: str) -> np.ndarray:
     return np.ascontiguousarray(pred)
 
 
+UPSCALE = 4   # 112 px -> 448 px before the CAMUS routine (see single_plane_volume)
+
+
 def single_plane_volume(mask: np.ndarray, n_disks: int = 20) -> float:
-    """A4C method of disks in pixel^3 (display orientation, isotropic pixels). EF is a ratio, so units cancel."""
+    """A4C method of disks in pixel^3 (display orientation, isotropic pixels). EF is a ratio, so units cancel.
+
+    The CAMUS routine finds the mitral plane with fixed pixel tolerances (a straight stretch within 8 px), tuned for
+    CAMUS-sized masks. On a 112 x 112 EchoNet mask that tolerance covers a large part of the ventricle and the search
+    can take a wall for the base: CAMUS ground-truth masks shrunk to 112 px give A4C EF biased by -9.4 points
+    (MAE 9.55), and enlarging them 4x (nearest neighbour) before the routine brings it back to MAE 0.64, r 0.999.
+    """
+    import cv2
     from metrics.camus_ef_official import _compute_diameters
     if mask.sum() == 0:
         return float('nan')
-    d, h = _compute_diameters(mask.astype(np.uint8), (1.0, 1.0), n_disks)
+    mask = cv2.resize(mask.astype(np.uint8), (mask.shape[1] * UPSCALE, mask.shape[0] * UPSCALE),
+                      interpolation=cv2.INTER_NEAREST)
+    d, h = _compute_diameters(mask, (1.0, 1.0), n_disks)
     return float(np.pi / 4 * np.sum(np.asarray(d) ** 2) * h)
 
 
@@ -274,7 +286,8 @@ def main():
     out = Path(a.out)
     out.parent.mkdir(parents=True, exist_ok=True)
     out.write_text(json.dumps({'checkpoint_dir': str(a.checkpoint_dir), 'split': a.split, 'orientation': orientation,
-                               'calibration': calibration, 'skipped': skipped, 'results': results}, indent=1))
+                               'calibration': calibration, 'skipped': skipped, 'ef_upscale': UPSCALE,
+                               'results': results}, indent=1))
     print(f'saved {out}')
 
 
