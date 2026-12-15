@@ -109,13 +109,21 @@ def single_plane_volume(mask: np.ndarray, n_disks: int = 20) -> float:
     CAMUS-sized masks. On a 112 x 112 EchoNet mask that tolerance covers a large part of the ventricle and the search
     can take a wall for the base: CAMUS ground-truth masks shrunk to 112 px give A4C EF biased by -9.4 points
     (MAE 9.55), and enlarging them 4x (nearest neighbour) before the routine brings it back to MAE 0.64, r 0.999.
+
+    The routine also measures find_contours(...)[0], the first contour by position, not the largest. A fragment
+    above the apex (a thin tip of an EchoNet tracing polygon can leave one) is found first and measured instead of
+    the ventricle. So every mask, tracing or prediction, is reduced to its largest 4-connected component with holes
+    filled, after the upscale, before the routine sees it.
     """
     import cv2
+    from scipy import ndimage
     from metrics.camus_ef_official import _compute_diameters
+    from eval_baseline_ef import largest_cc
     if mask.sum() == 0:
         return float('nan')
     mask = cv2.resize(mask.astype(np.uint8), (mask.shape[1] * UPSCALE, mask.shape[0] * UPSCALE),
                       interpolation=cv2.INTER_NEAREST)
+    mask = ndimage.binary_fill_holes(largest_cc(mask)).astype(np.uint8)
     d, h = _compute_diameters(mask, (1.0, 1.0), n_disks)
     return float(np.pi / 4 * np.sum(np.asarray(d) ** 2) * h)
 
@@ -171,6 +179,9 @@ def predict(model, img: np.ndarray, size: int, device, transform) -> np.ndarray:
     return pred[0, 0].long().cpu().numpy()
 
 
+_TRACING_EF = {}
+
+
 def score(model, cfg, cases, orientation, device, with_ef=True):
     from data import get_transforms
     from evaluate_all_models import get_img_size
@@ -192,7 +203,9 @@ def score(model, cfg, cases, orientation, device, with_ef=True):
             rec[f'hd95_px_{p}'] = hd95(m.astype(bool), gt.astype(bool), (1.0, 1.0)) if m.any() else float('nan')
         if with_ef:
             rec['ef_pred'] = ef_of(lv['ED'], lv['ES'])
-            rec['ef_tracing'] = ef_of(ph['ED'][1], ph['ES'][1])
+            if v not in _TRACING_EF:   # the same for every model: compute it once per video
+                _TRACING_EF[v] = ef_of(ph['ED'][1], ph['ES'][1])
+            rec['ef_tracing'] = _TRACING_EF[v]
         rows.append(rec)
     return rows
 
@@ -286,7 +299,7 @@ def main():
     out = Path(a.out)
     out.parent.mkdir(parents=True, exist_ok=True)
     out.write_text(json.dumps({'checkpoint_dir': str(a.checkpoint_dir), 'split': a.split, 'orientation': orientation,
-                               'calibration': calibration, 'skipped': skipped, 'ef_upscale': UPSCALE,
+                               'calibration': calibration, 'skipped': skipped, 'ef_upscale': UPSCALE, 'ef_mask_clean': 'largest_cc+fill_holes',
                                'results': results}, indent=1))
     print(f'saved {out}')
 
